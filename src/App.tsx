@@ -288,6 +288,8 @@ export default function App() {
             <Dashboard
               monthlySalesData={monthlySalesData}
               hasData={hasData}
+              dailySales={dailySales}
+              monthlyReports={monthlyReports}
             />
           }
         />

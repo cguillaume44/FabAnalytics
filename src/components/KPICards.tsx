@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { MonthlySalesPoint } from '../utils/monthlySales';
 import type { ChartViewMode } from './MonthlySalesChart';
 import { calculateKPIs } from '../utils/kpiCalculations';
+import KPICard from './KPICard';
 
 interface Props {
   data: MonthlySalesPoint[];
@@ -22,6 +23,14 @@ function aggregateByYear(data: MonthlySalesPoint[]): MonthlySalesPoint[] {
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([year, sales]) => ({ month: `${year}-01`, sales, source: 'payout' as const }));
 }
+
+const FORMULA = {
+  bestPeriod: 'The period with the highest payout. Formula: max(payout) over all periods.',
+  worstPeriod: 'The period with the lowest payout, excluding the current period. Formula: min(payout) among past periods.',
+  average: 'Sum of all period payouts divided by the number of periods. Formula: total ÷ count.',
+  median: 'Middle value when all period payouts are sorted. Formula: middle of sorted payouts (or average of two middle values if even count).',
+  totalPayout: 'Sum of all period payouts. Formula: Σ payout for each period.',
+} as const;
 
 export default function KPICards({ data, viewMode }: Props) {
   const kpis = useMemo(() => {
@@ -45,39 +54,30 @@ export default function KPICards({ data, viewMode }: Props) {
   return (
     <div className="kpi-cards">
       {kpis.bestPeriod && (
-        <div className="kpi-card">
-          <div className="kpi-card-label">{bestLabel}</div>
-          <div className="kpi-card-amount">
-            {formatUSD(kpis.bestPeriod.value)}
-            <span className="kpi-card-date-inline">{periodDisplay(kpis.bestPeriod.label)}</span>
-          </div>
-        </div>
+        <KPICard label={bestLabel} formulaHelp={FORMULA.bestPeriod}>
+          {formatUSD(kpis.bestPeriod.value)}
+          <span className="kpi-card-date-inline">{periodDisplay(kpis.bestPeriod.label)}</span>
+        </KPICard>
       )}
 
       {kpis.worstPeriod && (
-        <div className="kpi-card">
-          <div className="kpi-card-label">{worstLabel}</div>
-          <div className="kpi-card-amount">
-            {formatUSD(kpis.worstPeriod.value)}
-            <span className="kpi-card-date-inline">{periodDisplay(kpis.worstPeriod.label)}</span>
-          </div>
-        </div>
+        <KPICard label={worstLabel} formulaHelp={FORMULA.worstPeriod}>
+          {formatUSD(kpis.worstPeriod.value)}
+          <span className="kpi-card-date-inline">{periodDisplay(kpis.worstPeriod.label)}</span>
+        </KPICard>
       )}
 
-      <div className="kpi-card">
-        <div className="kpi-card-label">{averageLabel}</div>
-        <div className="kpi-card-amount">{formatUSD(kpis.average)}</div>
-      </div>
+      <KPICard label={averageLabel} formulaHelp={FORMULA.average}>
+        {formatUSD(kpis.average)}
+      </KPICard>
 
-      <div className="kpi-card">
-        <div className="kpi-card-label">{medianLabel}</div>
-        <div className="kpi-card-amount">{formatUSD(kpis.median)}</div>
-      </div>
+      <KPICard label={medianLabel} formulaHelp={FORMULA.median}>
+        {formatUSD(kpis.median)}
+      </KPICard>
 
-      <div className="kpi-card">
-        <div className="kpi-card-label">Total Payout</div>
-        <div className="kpi-card-amount">{formatUSD(kpis.totalSales)}</div>
-      </div>
+      <KPICard label="Total Payout" formulaHelp={FORMULA.totalPayout}>
+        {formatUSD(kpis.totalSales)}
+      </KPICard>
     </div>
   );
 }

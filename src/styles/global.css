@@ -1166,6 +1166,138 @@ body {
   font-weight: 400;
 }
 
+/* Catalog analysis card */
+.catalog-analysis-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--spacing-md);
+  flex-wrap: wrap;
+  gap: var(--spacing-md);
+}
+
+.catalog-analysis-header-left {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-lg);
+  flex-wrap: wrap;
+}
+
+.catalog-analysis-title {
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0;
+}
+
+.catalog-weight-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.catalog-weight-checkbox input {
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.catalog-weight-tooltip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-tertiary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  cursor: help;
+}
+
+.catalog-weight-tooltip:hover {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.catalog-analysis-header + .table-wrapper .data-table td:nth-child(2) {
+  white-space: normal;
+}
+
+.catalog-licence-view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--spacing-xl);
+  margin-top: var(--spacing-md);
+}
+
+.catalog-pie-chart {
+  width: 240px;
+  height: 240px;
+  min-width: 240px;
+  min-height: 240px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.catalog-pie-legend-table {
+  width: 100%;
+  max-width: 360px;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.catalog-pie-legend-table thead th {
+  padding: var(--spacing-sm) var(--spacing-md);
+  text-align: left;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.catalog-pie-legend-th-swatch {
+  width: 24px;
+  padding-right: 0 !important;
+}
+
+.catalog-pie-legend-th-num {
+  text-align: right;
+}
+
+.catalog-pie-legend-table tbody td {
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-bottom: 1px solid var(--color-border-light);
+  color: var(--color-text-primary);
+}
+
+.catalog-pie-legend-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.catalog-pie-legend-td-swatch {
+  width: 24px;
+  padding-right: 0 !important;
+  vertical-align: middle;
+}
+
+.catalog-pie-legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-sm);
+}
+
+.catalog-pie-legend-td-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 /* KPI Cards */
 .kpi-cards {
   display: grid;
@@ -1186,6 +1318,60 @@ body {
   flex-direction: column;
   gap: var(--spacing-xs);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  position: relative;
+}
+
+.kpi-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+}
+
+.kpi-card-help {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.kpi-card-help-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-primary);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.kpi-card-help-btn:hover {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+  background: var(--color-bg-secondary);
+}
+
+.kpi-card-tooltip {
+  position: absolute;
+  top: calc(100% + var(--spacing-xs));
+  right: 0;
+  min-width: 200px;
+  max-width: 280px;
+  padding: var(--spacing-sm) var(--spacing-md);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  z-index: 10;
+  white-space: normal;
+  line-height: 1.4;
 }
 
 .kpi-card:hover {
