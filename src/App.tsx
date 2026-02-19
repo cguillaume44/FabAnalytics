@@ -2,6 +2,9 @@ import { useState, useEffect, useMemo } from 'react';
 import { HiRefresh, HiUpload } from 'react-icons/hi';
 import ImportModal from './components/ImportModal';
 import DataTable from './components/DataTable';
+import MonthlySalesChart from './components/MonthlySalesChart';
+import KPICards from './components/KPICards';
+import { computeMonthlySales } from './utils/monthlySales';
 import {
   initDB,
   saveDailySales,
@@ -37,6 +40,10 @@ export default function App() {
   const importedMonthlyPeriods = useMemo(
     () => new Set(monthlyReports.map((r) => r.period)),
     [monthlyReports],
+  );
+  const monthlySalesData = useMemo(
+    () => computeMonthlySales(dailySales, monthlyReports, payoutReports),
+    [dailySales, monthlyReports, payoutReports],
   );
 
   useEffect(() => {
@@ -197,6 +204,13 @@ export default function App() {
 
       {hasData ? (
         <>
+          {monthlySalesData.length > 0 && (
+            <div className="card">
+              <MonthlySalesChart data={monthlySalesData} />
+              <KPICards data={monthlySalesData} />
+            </div>
+          )}
+
           {dailySales.length > 0 && (
             <div className="card">
               <DataTable data={dailySales} title="Daily Sales (CSV)" />
