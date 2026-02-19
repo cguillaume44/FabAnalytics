@@ -1,140 +1,130 @@
-import Dexie, { Table } from 'dexie';
-import type { Dataset, Row, CSVRow } from '../types/csv';
+import Dexie, { type Table } from 'dexie';
+import type { DailySaleRow, MonthlyReportRow, PayoutReportRow, CSVRow } from '../types/csv';
 
 class FabAnalyticsDB extends Dexie {
-  datasets!: Table<Dataset>;
-  rows!: Table<Row>;
+  dailySales!: Table<DailySaleRow>;
+  monthlyReports!: Table<MonthlyReportRow>;
+  payoutReports!: Table<PayoutReportRow>;
 
   constructor() {
     super('FabAnalyticsDB');
+
     this.version(1).stores({
       datasets: '++id, name, createdAt',
-      rows: '++id, datasetId'
+      rows: '++id, datasetId',
+    });
+
+    this.version(2).stores({
+      datasets: null,
+      rows: null,
+      dailySales: '++id',
+      monthlyReports: '++id, productTitle',
+      payoutReports: '++id, period',
+    });
+
+    this.version(3).stores({
+      dailySales: '++id',
+      monthlyReports: '++id, period, productTitle',
+      payoutReports: '++id, period',
     });
   }
 }
 
 const db = new FabAnalyticsDB();
 
-export interface DatasetWithRows {
-  dataset: Dataset;
-  rows: CSVRow[];
-}
-
-/**
- * Generates a unique key for a CSV row by stringifying all values in sorted order
- */
-function generateRowKey(row: CSVRow): string {
-  const sortedEntries = Object.entries(row)
-    .sort(([keyA], [keyB]) => keyA.localeCompare(keyB));
-  return JSON.stringify(sortedEntries);
-}
-
-
 export async function initDB(): Promise<void> {
   await db.open();
 }
 
-export async function saveDataset(
-  name: string,
-  rows: CSVRow[],
-  skipDuplicates: boolean = true
-): Promise<{ datasetId: number; added: number; skipped: number }> {
-  const now = new Date();
-  const datasetId = await db.datasets.add({
-    name,
-    createdAt: now
-  });
+// --------------- helpers ---------------
 
-  if (datasetId === undefined) {
-    throw new Error('Failed to create dataset');
-  }
+function generateRowKey(row: CSVRow): string {
+  const sorted = Object.entries(row).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify(sorted);
+}
 
-  let added = 0;
+function payoutKey(r: PayoutReportRow): string {
+  return r.period;
+}
+
+// --------------- Daily Sales (CSV) ---------------
+
+export async function saveDailySales(
+  rows: CSVRow[]
+): Promise<{ added: number; skipped: number }> {
+  const existing = await db.dailySales.toArray();
+  const existingKeys = new Set(existing.map((r) => generateRowKey(r.data)));
+  const batchKeys = new Set<string>();
+
+  const toAdd: DailySaleRow[] = [];
   let skipped = 0;
 
-  if (skipDuplicates) {
-    // Get all existing rows from database
-    const existingRows = await db.rows.toArray();
-    const existingKeys = new Set<string>(
-      existingRows.map(row => generateRowKey(row.data))
-    );
-
-    // Track keys in current batch to avoid duplicates within the batch
-    const batchKeys = new Set<string>();
-    const newRows: Row[] = [];
-    
-    for (const row of rows) {
-      const rowKey = generateRowKey(row);
-      
-      // Check if duplicate exists in database or in current batch
-      if (existingKeys.has(rowKey) || batchKeys.has(rowKey)) {
-        skipped++;
-      } else {
-        batchKeys.add(rowKey);
-        newRows.push({
-          datasetId,
-          data: row
-        });
-        added++;
-      }
-    }
-
-    if (newRows.length > 0) {
-      await db.rows.bulkAdd(newRows);
-    }
-  } else {
-    const rowEntries: Row[] = rows.map((row) => ({
-      datasetId,
-      data: row
-    }));
-
-    await db.rows.bulkAdd(rowEntries);
-    added = rows.length;
-  }
-
-  return { datasetId, added, skipped };
-}
-
-export async function getLatestDataset(): Promise<DatasetWithRows | null> {
-  const dataset = await db.datasets
-    .orderBy('createdAt')
-    .reverse()
-    .first();
-
-  if (!dataset || dataset.id === undefined) {
-    return null;
-  }
-
-  const rows = await db.rows
-    .where('datasetId')
-    .equals(dataset.id)
-    .toArray();
-
-  return {
-    dataset,
-    rows: rows.map((row) => row.data)
-  };
-}
-
-/**
- * Gets all rows from all datasets, removing duplicates
- */
-export async function getAllRows(): Promise<CSVRow[]> {
-  const allRows = await db.rows.toArray();
-  const uniqueRows = new Map<string, CSVRow>();
-
-  for (const row of allRows) {
-    const key = generateRowKey(row.data);
-    if (!uniqueRows.has(key)) {
-      uniqueRows.set(key, row.data);
+  for (const row of rows) {
+    const key = generateRowKey(row);
+    if (existingKeys.has(key) || batchKeys.has(key)) {
+      skipped++;
+    } else {
+      batchKeys.add(key);
+      toAdd.push({ data: row });
     }
   }
 
-  return Array.from(uniqueRows.values());
+  if (toAdd.length > 0) await db.dailySales.bulkAdd(toAdd);
+  return { added: toAdd.length, skipped };
 }
+
+export async function getDailySales(): Promise<CSVRow[]> {
+  const all = await db.dailySales.toArray();
+  return all.map((r) => r.data);
+}
+
+// --------------- Monthly Reports ---------------
+
+export async function deleteMonthlyReportsByPeriod(period: string): Promise<void> {
+  await db.monthlyReports.where('period').equals(period).delete();
+}
+
+export async function saveMonthlyReports(
+  period: string,
+  rows: MonthlyReportRow[]
+): Promise<{ added: number }> {
+  await deleteMonthlyReportsByPeriod(period);
+
+  const tagged = rows.map((r) => ({ ...r, period }));
+  if (tagged.length > 0) await db.monthlyReports.bulkAdd(tagged);
+  return { added: tagged.length };
+}
+
+export async function getMonthlyReports(): Promise<MonthlyReportRow[]> {
+  return db.monthlyReports.toArray();
+}
+
+export async function getImportedMonthlyPeriods(): Promise<Set<string>> {
+  const all = await db.monthlyReports.orderBy('period').uniqueKeys();
+  return new Set(all.map(String));
+}
+
+// --------------- Payout Reports ---------------
+
+export async function savePayoutReports(
+  rows: PayoutReportRow[]
+): Promise<{ added: number }> {
+  const periods = [...new Set(rows.map(payoutKey))];
+  for (const period of periods) {
+    await db.payoutReports.where('period').equals(period).delete();
+  }
+  if (rows.length > 0) await db.payoutReports.bulkAdd(rows);
+  return { added: rows.length };
+}
+
+export async function getPayoutReports(): Promise<PayoutReportRow[]> {
+  return db.payoutReports.toArray();
+}
+
+// --------------- Clear ---------------
 
 export async function clearAllData(): Promise<void> {
-  await db.datasets.clear();
-  await db.rows.clear();
+  await db.dailySales.clear();
+  await db.monthlyReports.clear();
+  await db.payoutReports.clear();
 }

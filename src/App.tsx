@@ -1,141 +1,126 @@
-import { useState, useEffect } from 'react';
-import Papa from 'papaparse';
-import { HiRefresh, HiDownload } from 'react-icons/hi';
-import CSVUploader from './components/CSVUploader';
-import PDFUploader from './components/PDFUploader';
-import ClipboardImporter from './components/ClipboardImporter';
+import { useState, useEffect, useMemo } from 'react';
+import { HiRefresh, HiUpload } from 'react-icons/hi';
+import ImportModal from './components/ImportModal';
 import DataTable from './components/DataTable';
-import { initDB, saveDataset, getAllRows, clearAllData } from './db/db';
-import type { CSVRow } from './types/csv';
+import {
+  initDB,
+  saveDailySales,
+  saveMonthlyReports,
+  savePayoutReports,
+  getDailySales,
+  getMonthlyReports,
+  getPayoutReports,
+  clearAllData,
+} from './db/db';
+import { monthlyRowsToDisplay, payoutRowsToDisplay } from './utils/displayHelpers';
+import type { CSVRow, MonthlyReportRow, PayoutReportRow } from './types/csv';
 import './styles/global.css';
 
-interface DatasetState {
-  data: CSVRow[];
-  name: string;
-  createdAt: Date;
-}
-
 export default function App() {
-  const [dataset, setDataset] = useState<DatasetState | null>(null);
+  const [dailySales, setDailySales] = useState<CSVRow[]>([]);
+  const [monthlyReports, setMonthlyReports] = useState<MonthlyReportRow[]>([]);
+  const [payoutReports, setPayoutReports] = useState<PayoutReportRow[]>([]);
+
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [importProgress, setImportProgress] = useState<{ current: number; total: number; fileName: string } | null>(null);
+  const [importProgress, setImportProgress] = useState<{
+    current: number;
+    total: number;
+    fileName: string;
+  } | null>(null);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+
+  const hasData = dailySales.length > 0 || monthlyReports.length > 0 || payoutReports.length > 0;
+
+  const monthlyDisplay = useMemo(() => monthlyRowsToDisplay(monthlyReports), [monthlyReports]);
+  const payoutDisplay = useMemo(() => payoutRowsToDisplay(payoutReports), [payoutReports]);
+  const importedMonthlyPeriods = useMemo(
+    () => new Set(monthlyReports.map((r) => r.period)),
+    [monthlyReports],
+  );
 
   useEffect(() => {
-    const loadInitialData = async () => {
+    const load = async () => {
       try {
         await initDB();
-        await refreshDataset();
+        await refreshData();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load data');
       } finally {
         setIsLoading(false);
       }
     };
-
-    loadInitialData();
+    load();
   }, []);
 
-  const refreshDataset = async () => {
-    try {
-      const allRows = await getAllRows();
-      if (allRows.length > 0) {
-        setDataset({
-          data: allRows,
-          name: 'All Imported Data',
-          createdAt: new Date()
-        });
-      } else {
-        setDataset(null);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load data');
-    }
+  const refreshData = async () => {
+    const [ds, mr, pr] = await Promise.all([
+      getDailySales(),
+      getMonthlyReports(),
+      getPayoutReports(),
+    ]);
+    setDailySales(ds);
+    setMonthlyReports(mr);
+    setPayoutReports(pr);
   };
 
   const handleImportProgress = (current: number, total: number, fileName: string) => {
     setImportProgress({ current, total, fileName });
   };
 
-  const handleImportComplete = async (allRows: CSVRow[], fileNames: string[]) => {
+  const handleCsvImport = async (rows: CSVRow[], _fileNames: string[]) => {
     try {
       setIsLoading(true);
       setError(null);
-
-      const datasetName = fileNames.length === 1 
-        ? fileNames[0].replace(/\.(csv|pdf)$/i, '')
-        : `Import from ${fileNames.length} files`;
-      
-      const result = await saveDataset(datasetName, allRows, true);
-      
-      await refreshDataset();
-
+      const result = await saveDailySales(rows);
+      await refreshData();
       if (result.skipped > 0) {
         setError(`Import complete: ${result.added} rows added, ${result.skipped} duplicates skipped`);
-      } else {
-        setError(null);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save dataset');
+      setError(err instanceof Error ? err.message : 'Failed to save CSV data');
     } finally {
       setIsLoading(false);
       setImportProgress(null);
     }
   };
 
-  const handleExportData = async () => {
+  const handleMonthlyImport = async (period: string, rows: MonthlyReportRow[]) => {
     try {
       setIsLoading(true);
-      const allRows = await getAllRows();
-
-      if (allRows.length === 0) {
-        setError('No data to export');
-        setIsLoading(false);
-        return;
-      }
-
-      // Get all unique column names from all rows
-      const allColumns = new Set<string>();
-      allRows.forEach(row => {
-        Object.keys(row).forEach(key => allColumns.add(key));
-      });
-      const columns = Array.from(allColumns).sort();
-
-      // Convert to CSV format
-      const csv = Papa.unparse({
-        fields: columns,
-        data: allRows.map(row => columns.map(col => row[col] || ''))
-      });
-
-      // Create download link
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(blob);
-      
-      link.setAttribute('href', url);
-      link.setAttribute('download', `fab-analytics-export-${new Date().toISOString().split('T')[0]}.csv`);
-      link.style.visibility = 'hidden';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      
-      URL.revokeObjectURL(url);
+      setError(null);
+      const result = await saveMonthlyReports(period, rows);
+      await refreshData();
+      setError(`Imported ${result.added} rows for ${period}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to export data');
+      setError(err instanceof Error ? err.message : 'Failed to save monthly report data');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handlePayoutImport = async (rows: PayoutReportRow[]) => {
+    try {
+      setIsLoading(true);
+      setError(null);
+      const result = await savePayoutReports(rows);
+      await refreshData();
+      setError(`Import complete: ${result.added} payout row(s) saved (existing same-period rows replaced).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save payout report data');
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleClearData = async () => {
-    if (!confirm('Are you sure you want to clear all data? This cannot be undone.')) {
-      return;
-    }
-
+    if (!confirm('Are you sure you want to clear all data? This cannot be undone.')) return;
     try {
       setIsLoading(true);
       await clearAllData();
-      setDataset(null);
+      setDailySales([]);
+      setMonthlyReports([]);
+      setPayoutReports([]);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to clear data');
@@ -144,17 +129,17 @@ export default function App() {
     }
   };
 
-  if (isLoading && !dataset) {
+  if (isLoading && !hasData) {
     return (
       <div className="app">
         <div className="loading-message">
-          <HiRefresh 
-            style={{ 
-              fontSize: '2rem', 
+          <HiRefresh
+            style={{
+              fontSize: '2rem',
               marginBottom: 'var(--spacing-md)',
               color: 'var(--color-primary)',
-              animation: 'spin 1s linear infinite'
-            }} 
+              animation: 'spin 1s linear infinite',
+            }}
           />
           <div>Loading your data...</div>
         </div>
@@ -166,7 +151,14 @@ export default function App() {
     <div className="app">
       <header className="app-header">
         <h1>Fab Analytics</h1>
-        <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-base)', marginTop: 'var(--spacing-sm)', fontWeight: 400 }}>
+        <p
+          style={{
+            color: 'var(--color-text-secondary)',
+            fontSize: 'var(--font-size-base)',
+            marginTop: 'var(--spacing-sm)',
+            fontWeight: 400,
+          }}
+        >
           Sales Data Analytics Dashboard
         </p>
       </header>
@@ -177,54 +169,61 @@ export default function App() {
         </div>
       )}
 
-      <div className="card">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spacing-lg)' }}>
-          <CSVUploader 
-            onImportComplete={handleImportComplete}
-            onProgress={handleImportProgress}
-          />
-          <div style={{ 
-            width: '100%', 
-            height: '1px', 
-            backgroundColor: 'var(--color-border)', 
-            margin: 'var(--spacing-md) 0' 
-          }} />
-          <PDFUploader 
-            onImportComplete={handleImportComplete}
-            onProgress={handleImportProgress}
-          />
-          <div style={{ 
-            width: '100%', 
-            height: '1px', 
-            backgroundColor: 'var(--color-border)', 
-            margin: 'var(--spacing-md) 0' 
-          }} />
-          <ClipboardImporter
-            onImportComplete={handleImportComplete}
-            disabled={isLoading}
-          />
-        </div>
+      <div style={{ textAlign: 'center', marginBottom: 'var(--spacing-lg)' }}>
+        <button
+          className="import-open-btn"
+          onClick={() => setIsImportModalOpen(true)}
+          disabled={isLoading}
+        >
+          <HiUpload style={{ marginRight: 'var(--spacing-xs)' }} />
+          Import
+        </button>
         {importProgress && (
-          <div className="import-progress-info">
+          <div className="import-progress-info" style={{ marginTop: 'var(--spacing-md)' }}>
             Processing {importProgress.current} of {importProgress.total} files...
           </div>
         )}
       </div>
 
-      {dataset ? (
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onCsvImport={handleCsvImport}
+        onMonthlyImport={handleMonthlyImport}
+        onPayoutImport={handlePayoutImport}
+        onProgress={handleImportProgress}
+        importedMonthlyPeriods={importedMonthlyPeriods}
+      />
+
+      {hasData ? (
         <>
-          <div className="card">
-            <DataTable
-              data={dataset.data}
-              datasetName={dataset.name}
-              createdAt={dataset.createdAt}
-            />
-          </div>
-          <div style={{ textAlign: 'center', display: 'flex', gap: 'var(--spacing-md)', justifyContent: 'center', flexWrap: 'wrap' }}>
-            <button className="export-data-button" onClick={handleExportData} disabled={isLoading}>
-              <HiDownload style={{ marginRight: 'var(--spacing-xs)' }} />
-              Export All Data to CSV
-            </button>
+          {dailySales.length > 0 && (
+            <div className="card">
+              <DataTable data={dailySales} title="Daily Sales (CSV)" />
+            </div>
+          )}
+
+          {monthlyReports.length > 0 && (
+            <div className="card">
+              <DataTable data={monthlyDisplay} title="Monthly Reports" />
+            </div>
+          )}
+
+          {payoutReports.length > 0 && (
+            <div className="card">
+              <DataTable data={payoutDisplay} title="Payout Reports" />
+            </div>
+          )}
+
+          <div
+            style={{
+              textAlign: 'center',
+              display: 'flex',
+              gap: 'var(--spacing-md)',
+              justifyContent: 'center',
+              flexWrap: 'wrap',
+            }}
+          >
             <button className="clear-data-button" onClick={handleClearData} disabled={isLoading}>
               Clear All Data
             </button>
@@ -234,7 +233,7 @@ export default function App() {
         <div className="card">
           <div className="empty-state">
             <h2>No Dataset Loaded</h2>
-            <p>Upload CSV or PDF files to get started with your sales analytics</p>
+            <p>Import your sales data to get started with analytics</p>
           </div>
         </div>
       )}
