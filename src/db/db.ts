@@ -123,6 +123,18 @@ export async function getPayoutReports(): Promise<PayoutReportRow[]> {
 
 // --------------- Clear ---------------
 
+export async function clearDailySales(): Promise<void> {
+  await db.dailySales.clear();
+}
+
+export async function clearMonthlyReports(): Promise<void> {
+  await db.monthlyReports.clear();
+}
+
+export async function clearPayoutReports(): Promise<void> {
+  await db.payoutReports.clear();
+}
+
 export async function clearAllData(): Promise<void> {
   await db.dailySales.clear();
   await db.monthlyReports.clear();

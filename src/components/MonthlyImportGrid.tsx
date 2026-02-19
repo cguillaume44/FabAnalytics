@@ -26,7 +26,7 @@ function buildMonthList(): { year: number; months: MonthEntry[] }[] {
   groups.push({ year: 2023, months: entries2023 });
 
   const entries2024: MonthEntry[] = [];
-  for (let m = 1; m <= 12; m++) {
+  for (let m = 1; m <= 9; m++) {
     const mm = String(m).padStart(2, '0');
     entries2024.push({ period: `2024-${mm}`, label: MONTH_NAMES[m] ?? '', year: 2024, month: m });
   }

@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
-import { HiChevronDown, HiX } from 'react-icons/hi';
+import { useNavigate } from 'react-router-dom';
+import { HiChevronDown, HiX, HiViewGrid, HiExternalLink } from 'react-icons/hi';
 import CSVUploader from './CSVUploader';
 import PasteImporter from './PasteImporter';
 import MonthlyImportGrid from './MonthlyImportGrid';
 import { parsePayoutReport } from '../utils/pasteParsers';
 import type { CSVRow, MonthlyReportRow, PayoutReportRow } from '../types/csv';
+import type { SourceStats, ImportResult } from '../types/import';
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -14,6 +16,14 @@ interface ImportModalProps {
   onPayoutImport: (rows: PayoutReportRow[]) => void;
   onProgress?: (current: number, total: number, fileName: string) => void;
   importedMonthlyPeriods: Set<string>;
+  importResult: ImportResult;
+  onClearCsv: () => void;
+  onClearMonthly: () => void;
+  onClearPayout: () => void;
+  csvStats: SourceStats;
+  monthlyStats: SourceStats;
+  payoutStats: SourceStats;
+  hasData: boolean;
 }
 
 interface AccordionSectionProps {
@@ -39,6 +49,11 @@ function AccordionSection({ title, subtitle, expanded, onToggle, children }: Acc
   );
 }
 
+function isErrorMessage(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return lower.includes('fail') || lower.includes('error') || lower.includes('could not');
+}
+
 export default function ImportModal({
   isOpen,
   onClose,
@@ -47,8 +62,17 @@ export default function ImportModal({
   onPayoutImport,
   onProgress,
   importedMonthlyPeriods,
+  importResult,
+  onClearCsv,
+  onClearMonthly,
+  onClearPayout,
+  csvStats,
+  monthlyStats,
+  payoutStats,
+  hasData,
 }: ImportModalProps) {
   const [openSection, setOpenSection] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!isOpen) setOpenSection(null);
@@ -77,11 +101,21 @@ export default function ImportModal({
     onClose();
   };
 
+  const goToRawData = () => {
+    onClose();
+    navigate('/raw-data');
+  };
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-container" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>Import Data</h2>
+          <div className="modal-header-inner">
+            <h2>Import Data</h2>
+            <p className="modal-header-note">
+              Data are stored locally in your browser and are not uploaded anywhere.
+            </p>
+          </div>
           <button className="modal-close-btn" onClick={onClose} type="button">
             <HiX />
           </button>
@@ -89,12 +123,52 @@ export default function ImportModal({
 
         <div className="modal-body">
           <AccordionSection
-            title="2025 — Today"
+            title="October 2024 - Today"
             subtitle="CSV import"
             expanded={openSection === 'csv'}
             onToggle={() => toggle('csv')}
           >
+            <div className="accordion-source-hint">
+              <p className="accordion-source-text">
+                Export the Sales report as CSV from the Fab analytics portal, then upload the file(s) below.
+              </p>
+              <a
+                className="accordion-source-link"
+                href="https://www.fab.com/portal/analytics/reports/sales"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open Sales report
+                <HiExternalLink />
+              </a>
+            </div>
+            {csvStats && (
+              <div className="accordion-stats">
+                <span>
+                  <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                  Rows: {csvStats.rows.toLocaleString()} · Columns: {csvStats.columns}
+                </span>
+                <button
+                  type="button"
+                  className="accordion-clear-btn"
+                  onClick={onClearCsv}
+                >
+                  Clear data
+                </button>
+              </div>
+            )}
             <CSVUploader onImportComplete={handleCsvAndClose} onProgress={onProgress} />
+            {importResult.csv && (
+              <div
+                className={
+                  isErrorMessage(importResult.csv)
+                    ? 'import-notification import-notification--error'
+                    : 'import-notification import-notification--success'
+                }
+              >
+                {importResult.csv}
+              </div>
+            )}
           </AccordionSection>
 
           <AccordionSection
@@ -103,24 +177,115 @@ export default function ImportModal({
             expanded={openSection === 'monthly'}
             onToggle={() => toggle('monthly')}
           >
+            <div className="accordion-source-hint">
+              <p className="accordion-source-text">
+                Copy the full table from the Detailed Monthly Report for each month, then paste into the matching month card below.
+              </p>
+              <a
+                className="accordion-source-link"
+                href="https://www.fab.com/portal/analytics/reports/monthly"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open Monthly report
+                <HiExternalLink />
+              </a>
+            </div>
+            {monthlyStats && (
+              <div className="accordion-stats">
+                <span>
+                  <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                  Rows: {monthlyStats.rows.toLocaleString()} · Columns: {monthlyStats.columns}
+                </span>
+                <button
+                  type="button"
+                  className="accordion-clear-btn"
+                  onClick={onClearMonthly}
+                >
+                  Clear data
+                </button>
+              </div>
+            )}
             <MonthlyImportGrid
               importedPeriods={importedMonthlyPeriods}
               onImport={onMonthlyImport}
             />
+            {importResult.monthly && (
+              <div
+                className={
+                  isErrorMessage(importResult.monthly)
+                    ? 'import-notification import-notification--error'
+                    : 'import-notification import-notification--success'
+                }
+              >
+                {importResult.monthly}
+              </div>
+            )}
           </AccordionSection>
 
           <AccordionSection
-            title="Before March 2023 (excluded)"
-            subtitle="Paste import (Payout Report)"
+            title="Monthly Payout report"
+            subtitle="Used for: Monthly sales data analysis."
             expanded={openSection === 'payout'}
             onToggle={() => toggle('payout')}
           >
+            <div className="accordion-source-hint">
+              <p className="accordion-source-text">
+                Copy the full payout table from the Fab analytics portal, then paste into the area below.
+              </p>
+              <a
+                className="accordion-source-link"
+                href="https://www.fab.com/portal/analytics/reports/payouts"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open Payouts report
+                <HiExternalLink />
+              </a>
+            </div>
+            {payoutStats && (
+              <div className="accordion-stats">
+                <span>
+                  <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                  Rows: {payoutStats.rows.toLocaleString()} · Columns: {payoutStats.columns}
+                </span>
+                <button
+                  type="button"
+                  className="accordion-clear-btn"
+                  onClick={onClearPayout}
+                >
+                  Clear data
+                </button>
+              </div>
+            )}
             <PasteImporter
               label="payout"
               parse={parsePayoutReport}
               onImportComplete={handlePayoutAndClose}
             />
+            {importResult.payout && (
+              <div
+                className={
+                  isErrorMessage(importResult.payout)
+                    ? 'import-notification import-notification--error'
+                    : 'import-notification import-notification--success'
+                }
+              >
+                {importResult.payout}
+              </div>
+            )}
           </AccordionSection>
+
+          <div className="modal-footer-actions">
+            <button
+              type="button"
+              className="raw-data-link-btn"
+              onClick={goToRawData}
+              disabled={!hasData}
+            >
+              Raw imported Data
+            </button>
+          </div>
         </div>
       </div>
     </div>

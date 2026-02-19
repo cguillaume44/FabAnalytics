@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
+import { Routes, Route } from 'react-router-dom';
 import { HiRefresh, HiUpload } from 'react-icons/hi';
 import ImportModal from './components/ImportModal';
-import DataTable from './components/DataTable';
-import MonthlySalesChart from './components/MonthlySalesChart';
-import KPICards from './components/KPICards';
+import Dashboard from './components/Dashboard';
+import RawDataPage from './components/RawDataPage';
 import { computeMonthlySales } from './utils/monthlySales';
 import {
   initDB,
@@ -13,10 +13,13 @@ import {
   getDailySales,
   getMonthlyReports,
   getPayoutReports,
-  clearAllData,
+  clearDailySales,
+  clearMonthlyReports,
+  clearPayoutReports,
 } from './db/db';
 import { monthlyRowsToDisplay, payoutRowsToDisplay } from './utils/displayHelpers';
 import type { CSVRow, MonthlyReportRow, PayoutReportRow } from './types/csv';
+import type { ImportResult, SourceStats } from './types/import';
 import './styles/global.css';
 
 export default function App() {
@@ -26,6 +29,11 @@ export default function App() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [importResult, setImportResult] = useState<ImportResult>({
+    csv: null,
+    monthly: null,
+    payout: null,
+  });
   const [importProgress, setImportProgress] = useState<{
     current: number;
     total: number;
@@ -44,6 +52,27 @@ export default function App() {
   const monthlySalesData = useMemo(
     () => computeMonthlySales(dailySales, monthlyReports, payoutReports),
     [dailySales, monthlyReports, payoutReports],
+  );
+  const csvStats: SourceStats = useMemo(
+    () =>
+      dailySales.length > 0
+        ? { rows: dailySales.length, columns: Object.keys(dailySales[0] ?? {}).length }
+        : null,
+    [dailySales],
+  );
+  const monthlyStats: SourceStats = useMemo(
+    () =>
+      monthlyDisplay.length > 0
+        ? { rows: monthlyDisplay.length, columns: Object.keys(monthlyDisplay[0] ?? {}).length }
+        : null,
+    [monthlyDisplay],
+  );
+  const payoutStats: SourceStats = useMemo(
+    () =>
+      payoutDisplay.length > 0
+        ? { rows: payoutDisplay.length, columns: Object.keys(payoutDisplay[0] ?? {}).length }
+        : null,
+    [payoutDisplay],
   );
 
   useEffect(() => {
@@ -78,14 +107,21 @@ export default function App() {
   const handleCsvImport = async (rows: CSVRow[], _fileNames: string[]) => {
     try {
       setIsLoading(true);
-      setError(null);
+      setImportResult((r) => ({ ...r, csv: null }));
       const result = await saveDailySales(rows);
       await refreshData();
-      if (result.skipped > 0) {
-        setError(`Import complete: ${result.added} rows added, ${result.skipped} duplicates skipped`);
-      }
+      setImportResult((r) => ({
+        ...r,
+        csv:
+          result.skipped > 0
+            ? `Import complete: ${result.added} rows added, ${result.skipped} duplicates skipped`
+            : `Import complete: ${result.added} rows added`,
+      }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save CSV data');
+      setImportResult((r) => ({
+        ...r,
+        csv: err instanceof Error ? err.message : 'Failed to save CSV data',
+      }));
     } finally {
       setIsLoading(false);
       setImportProgress(null);
@@ -95,12 +131,15 @@ export default function App() {
   const handleMonthlyImport = async (period: string, rows: MonthlyReportRow[]) => {
     try {
       setIsLoading(true);
-      setError(null);
+      setImportResult((r) => ({ ...r, monthly: null }));
       const result = await saveMonthlyReports(period, rows);
       await refreshData();
-      setError(`Imported ${result.added} rows for ${period}`);
+      setImportResult((r) => ({ ...r, monthly: `Imported ${result.added} rows for ${period}` }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save monthly report data');
+      setImportResult((r) => ({
+        ...r,
+        monthly: err instanceof Error ? err.message : 'Failed to save monthly report data',
+      }));
     } finally {
       setIsLoading(false);
     }
@@ -109,28 +148,60 @@ export default function App() {
   const handlePayoutImport = async (rows: PayoutReportRow[]) => {
     try {
       setIsLoading(true);
-      setError(null);
+      setImportResult((r) => ({ ...r, payout: null }));
       const result = await savePayoutReports(rows);
       await refreshData();
-      setError(`Import complete: ${result.added} payout row(s) saved (existing same-period rows replaced).`);
+      setImportResult((r) => ({
+        ...r,
+        payout: `Import complete: ${result.added} payout row(s) saved (existing same-period rows replaced).`,
+      }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save payout report data');
+      setImportResult((r) => ({
+        ...r,
+        payout: err instanceof Error ? err.message : 'Failed to save payout report data',
+      }));
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleClearData = async () => {
-    if (!confirm('Are you sure you want to clear all data? This cannot be undone.')) return;
+  const handleClearCsv = async () => {
+    if (!confirm('Clear all data for this source? This cannot be undone.')) return;
     try {
       setIsLoading(true);
-      await clearAllData();
-      setDailySales([]);
-      setMonthlyReports([]);
-      setPayoutReports([]);
-      setError(null);
+      await clearDailySales();
+      await refreshData();
+      setImportResult((r) => ({ ...r, csv: null }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to clear data');
+      setError(err instanceof Error ? err.message : 'Failed to clear CSV data');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleClearMonthly = async () => {
+    if (!confirm('Clear all data for this source? This cannot be undone.')) return;
+    try {
+      setIsLoading(true);
+      await clearMonthlyReports();
+      await refreshData();
+      setImportResult((r) => ({ ...r, monthly: null }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to clear monthly data');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleClearPayout = async () => {
+    if (!confirm('Clear all data for this source? This cannot be undone.')) return;
+    try {
+      setIsLoading(true);
+      await clearPayoutReports();
+      await refreshData();
+      setImportResult((r) => ({ ...r, payout: null }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to clear payout data');
     } finally {
       setIsLoading(false);
     }
@@ -200,57 +271,37 @@ export default function App() {
         onPayoutImport={handlePayoutImport}
         onProgress={handleImportProgress}
         importedMonthlyPeriods={importedMonthlyPeriods}
+        importResult={importResult}
+        onClearCsv={handleClearCsv}
+        onClearMonthly={handleClearMonthly}
+        onClearPayout={handleClearPayout}
+        csvStats={csvStats}
+        monthlyStats={monthlyStats}
+        payoutStats={payoutStats}
+        hasData={hasData}
       />
 
-      {hasData ? (
-        <>
-          {monthlySalesData.length > 0 && (
-            <div className="card">
-              <MonthlySalesChart data={monthlySalesData} />
-              <KPICards data={monthlySalesData} />
-            </div>
-          )}
-
-          {dailySales.length > 0 && (
-            <div className="card">
-              <DataTable data={dailySales} title="Daily Sales (CSV)" />
-            </div>
-          )}
-
-          {monthlyReports.length > 0 && (
-            <div className="card">
-              <DataTable data={monthlyDisplay} title="Monthly Reports" />
-            </div>
-          )}
-
-          {payoutReports.length > 0 && (
-            <div className="card">
-              <DataTable data={payoutDisplay} title="Payout Reports" />
-            </div>
-          )}
-
-          <div
-            style={{
-              textAlign: 'center',
-              display: 'flex',
-              gap: 'var(--spacing-md)',
-              justifyContent: 'center',
-              flexWrap: 'wrap',
-            }}
-          >
-            <button className="clear-data-button" onClick={handleClearData} disabled={isLoading}>
-              Clear All Data
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="card">
-          <div className="empty-state">
-            <h2>No Dataset Loaded</h2>
-            <p>Import your sales data to get started with analytics</p>
-          </div>
-        </div>
-      )}
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <Dashboard
+              monthlySalesData={monthlySalesData}
+              hasData={hasData}
+            />
+          }
+        />
+        <Route
+          path="/raw-data"
+          element={
+            <RawDataPage
+              dailySales={dailySales}
+              monthlyDisplay={monthlyDisplay}
+              payoutDisplay={payoutDisplay}
+            />
+          }
+        />
+      </Routes>
     </div>
   );
 }

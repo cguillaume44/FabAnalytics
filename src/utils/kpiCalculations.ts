@@ -1,10 +1,11 @@
 import type { MonthlySalesPoint } from './monthlySales';
 
 export interface KPIMetrics {
-  bestMonth: { month: string; value: number } | null;
-  worstMonth: { month: string; value: number } | null;
+  bestPeriod: { label: string; value: number } | null;
+  worstPeriod: { label: string; value: number } | null;
   average: number;
   median: number;
+  totalSales: number;
 }
 
 const SHORT_MONTHS = [
@@ -19,41 +20,63 @@ function formatMonthYear(ym: string): string {
   return `${monthStr} ${y}`;
 }
 
-export function calculateKPIs(data: MonthlySalesPoint[]): KPIMetrics {
+/** Current period key to exclude from worst-period (monthly: YYYY-MM, yearly: YYYY-01) */
+function getCurrentPeriodKey(isYearly: boolean): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return isYearly ? `${y}-01` : `${y}-${m}`;
+}
+
+export interface CalculateKPIOptions {
+  /** When true, worst period excludes the current month (monthly) or current year (yearly) */
+  excludeCurrentPeriod?: boolean;
+  /** When true, data is yearly (period key is YYYY-01); when false, monthly (YYYY-MM) */
+  isYearly?: boolean;
+}
+
+export function calculateKPIs(
+  data: MonthlySalesPoint[],
+  options?: CalculateKPIOptions
+): KPIMetrics {
   if (data.length === 0) {
     return {
-      bestMonth: null,
-      worstMonth: null,
+      bestPeriod: null,
+      worstPeriod: null,
       average: 0,
       median: 0,
+      totalSales: 0,
     };
   }
 
-  // Find best month (highest sales)
-  const bestMonthData = data.reduce((max, current) => 
+  const isYearly = options?.isYearly ?? false;
+  const excludeCurrent = options?.excludeCurrentPeriod ?? false;
+  const currentKey = getCurrentPeriodKey(isYearly);
+
+  const bestData = data.reduce((max, current) =>
     current.sales > max.sales ? current : max
   );
-  const bestMonth = bestMonthData.sales > 0 
-    ? { month: formatMonthYear(bestMonthData.month), value: bestMonthData.sales }
+  const bestPeriod = bestData.sales > 0
+    ? { label: formatMonthYear(bestData.month), value: bestData.sales }
     : null;
 
-  // Find worst month excluding zeros (lowest non-zero sales)
-  const nonZeroData = data.filter(d => d.sales > 0);
-  const worstMonth = nonZeroData.length > 0
+  let nonZeroData = data.filter((d) => d.sales > 0);
+  if (excludeCurrent) {
+    nonZeroData = nonZeroData.filter((d) => d.month !== currentKey);
+  }
+  const worstPeriod = nonZeroData.length > 0
     ? (() => {
-        const worst = nonZeroData.reduce((min, current) => 
+        const worst = nonZeroData.reduce((min, current) =>
           current.sales < min.sales ? current : min
         );
-        return { month: formatMonthYear(worst.month), value: worst.sales };
+        return { label: formatMonthYear(worst.month), value: worst.sales };
       })()
     : null;
 
-  // Calculate average
   const totalSales = data.reduce((sum, d) => sum + d.sales, 0);
   const average = data.length > 0 ? totalSales / data.length : 0;
 
-  // Calculate median
-  const sortedSales = [...data.map(d => d.sales)].sort((a, b) => a - b);
+  const sortedSales = [...data.map((d) => d.sales)].sort((a, b) => a - b);
   const median = sortedSales.length > 0
     ? sortedSales.length % 2 === 0
       ? (sortedSales[sortedSales.length / 2 - 1]! + sortedSales[sortedSales.length / 2]!) / 2
@@ -61,9 +84,10 @@ export function calculateKPIs(data: MonthlySalesPoint[]): KPIMetrics {
     : 0;
 
   return {
-    bestMonth,
-    worstMonth,
+    bestPeriod,
+    worstPeriod,
     average,
     median,
+    totalSales,
   };
 }

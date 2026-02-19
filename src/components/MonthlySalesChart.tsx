@@ -1,5 +1,12 @@
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useMemo } from 'react';
 import type { MonthlySalesPoint } from '../utils/monthlySales';
+
+export type ChartViewMode = 'monthly' | 'yearly';
+
+interface YearlyPoint {
+  year: string;
+  sales: number;
+}
 
 const SHORT_MONTHS = [
   '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -20,6 +27,17 @@ function formatMonthYear(ym: string): string {
   const monthStr = getMonthLabel(ym);
   const yearStr = getYear(ym);
   return `${monthStr} ${yearStr}`;
+}
+
+function aggregateByYear(data: MonthlySalesPoint[]): YearlyPoint[] {
+  const byYear = new Map<string, number>();
+  for (const point of data) {
+    const year = getYear(point.month);
+    byYear.set(year, (byYear.get(year) ?? 0) + point.sales);
+  }
+  return [...byYear.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([year, sales]) => ({ year, sales }));
 }
 
 function formatUSD(n: number): string {
@@ -65,21 +83,54 @@ function calculateMovingAverage(data: MonthlySalesPoint[], window: number): numb
 
 interface Props {
   data: MonthlySalesPoint[];
+  viewMode: ChartViewMode;
+  onViewModeChange: (mode: ChartViewMode) => void;
+}
+
+/** One point for rendering (monthly or yearly) */
+interface DisplayPoint {
+  key: string;
+  label: string;
+  shortLabel: string;
+  sales: number;
 }
 
 const CHART_HEIGHT = 260;
 const TOP_PAD = 30;
-const BOTTOM_PAD = 52;
+const BOTTOM_PAD = 62;
 const LEFT_PAD = 54;
 const RIGHT_PAD = 16;
 const BAR_GAP_RATIO = 0.3;
 const Y_TICK_COUNT = 5;
 const LABEL_ANGLE = -90;
+const YEAR_LABEL_OFFSET = 26; /* px below month label for horizontal year */
 
-export default function MonthlySalesChart({ data }: Props) {
+export default function MonthlySalesChart({ data, viewMode, onViewModeChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [hovered, setHovered] = useState<number | null>(null);
+
+  const yearlyData = useMemo(() => aggregateByYear(data), [data]);
+  const hasYearlyView = yearlyData.length > 0;
+
+  const displayData: DisplayPoint[] = useMemo(() => {
+    if (viewMode === 'yearly') {
+      return yearlyData.map((d) => ({
+        key: d.year,
+        label: d.year,
+        shortLabel: d.year,
+        sales: d.sales,
+      }));
+    }
+    return data.map((d) => ({
+      key: d.month,
+      label: formatMonthYear(d.month),
+      shortLabel: getMonthLabel(d.month),
+      sales: d.sales,
+    }));
+  }, [viewMode, data, yearlyData]);
+
+  const monthlySalesForMovingAvg = viewMode === 'monthly' ? data : [];
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -94,20 +145,22 @@ export default function MonthlySalesChart({ data }: Props) {
 
   if (data.length === 0) return null;
 
-  const maxSales = Math.max(...data.map((d) => d.sales), 1);
+  const maxSales = Math.max(...displayData.map((d) => d.sales), 1);
 
   const plotW = width - LEFT_PAD - RIGHT_PAD;
   const plotH = CHART_HEIGHT - TOP_PAD - BOTTOM_PAD;
-  const barSlotW = plotW / data.length;
+  const barSlotW = plotW / displayData.length;
   const barW = barSlotW * (1 - BAR_GAP_RATIO);
 
-  // Calculate moving average
-  const movingAvgWindow = getMovingAverageWindow(data.length);
-  const movingAverages = calculateMovingAverage(data, movingAvgWindow);
+  // Moving average only in monthly view
+  const movingAvgWindow = getMovingAverageWindow(monthlySalesForMovingAvg.length);
+  const movingAverages = calculateMovingAverage(monthlySalesForMovingAvg, movingAvgWindow);
   const maxMovingAvg = Math.max(...movingAverages, 1);
-  
-  // Use the max of sales and moving average for Y scale
-  const niceMax = computeNiceMax(Math.max(maxSales, maxMovingAvg));
+  const showMovingAverage = viewMode === 'monthly' && movingAverages.length > 0;
+
+  const niceMax = computeNiceMax(
+    showMovingAverage ? Math.max(maxSales, maxMovingAvg) : maxSales
+  );
   const yScale = (v: number) => plotH - (v / niceMax) * plotH;
 
   const yTicks: number[] = [];
@@ -117,13 +170,42 @@ export default function MonthlySalesChart({ data }: Props) {
 
   return (
     <div ref={containerRef} className="monthly-sales-chart">
-      <h3 className="monthly-sales-chart-title">Monthly Sales</h3>
+      <div className="monthly-sales-chart-header">
+        <div className="monthly-sales-chart-header-left">
+          <h3 className="monthly-sales-chart-title">
+            {viewMode === 'monthly' ? 'Monthly payout' : 'Yearly payout'}
+          </h3>
+          {hasYearlyView && (
+            <div className="chart-view-toggle" role="tablist" aria-label="Chart view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'monthly'}
+                className={`chart-view-toggle-btn ${viewMode === 'monthly' ? 'active' : ''}`}
+                onClick={() => onViewModeChange('monthly')}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'yearly'}
+                className={`chart-view-toggle-btn ${viewMode === 'yearly' ? 'active' : ''}`}
+                onClick={() => onViewModeChange('yearly')}
+              >
+                Yearly
+              </button>
+            </div>
+          )}
+        </div>
+        <span className="monthly-sales-chart-source">Data source: Monthly payout history</span>
+      </div>
       <svg
         width={width}
         height={CHART_HEIGHT}
         viewBox={`0 0 ${width} ${CHART_HEIGHT}`}
         role="img"
-        aria-label="Monthly sales bar chart"
+        aria-label={viewMode === 'monthly' ? 'Monthly sales bar chart' : 'Yearly sales bar chart'}
       >
         {/* Y-axis grid lines and labels */}
         {yTicks.map((tick) => {
@@ -152,8 +234,8 @@ export default function MonthlySalesChart({ data }: Props) {
           );
         })}
 
-        {/* Moving average line */}
-        {movingAverages.length > 0 && (
+        {/* Moving average line (monthly view only) */}
+        {showMovingAverage && (
           <polyline
             points={movingAverages
               .map((avg, i) => {
@@ -171,7 +253,7 @@ export default function MonthlySalesChart({ data }: Props) {
         )}
 
         {/* Bars */}
-        {data.map((point, i) => {
+        {displayData.map((point, i) => {
           const x = LEFT_PAD + i * barSlotW + (barSlotW - barW) / 2;
           const barH = point.sales > 0 ? Math.max((point.sales / niceMax) * plotH, 2) : 0;
           const y = TOP_PAD + plotH - barH;
@@ -179,7 +261,7 @@ export default function MonthlySalesChart({ data }: Props) {
 
           return (
             <g
-              key={point.month}
+              key={point.key}
               onMouseEnter={() => setHovered(i)}
               onMouseLeave={() => setHovered(null)}
               style={{ cursor: 'default' }}
@@ -218,7 +300,7 @@ export default function MonthlySalesChart({ data }: Props) {
                 />
               )}
 
-              {/* Tooltip on hover: month+year and amount */}
+              {/* Tooltip on hover */}
               {isHovered && (
                 <g transform={`translate(${x + barW / 2}, ${y - 8})`}>
                   <text
@@ -229,7 +311,7 @@ export default function MonthlySalesChart({ data }: Props) {
                     fontWeight={500}
                     fontFamily="var(--font-family)"
                   >
-                    {formatMonthYear(point.month)}
+                    {point.label}
                   </text>
                   <text
                     y={14}
@@ -244,11 +326,24 @@ export default function MonthlySalesChart({ data }: Props) {
                 </g>
               )}
 
-              {/* Month label: vertical (90°), centered below the bar */}
+              {/* Label below bar: monthly = rotated month + year under Jan; yearly = horizontal year */}
               {(() => {
-                const labelText = getMonthLabel(point.month);
                 const barCenterX = LEFT_PAD + i * barSlotW + barSlotW / 2;
                 const labelY = TOP_PAD + plotH + BOTTOM_PAD / 2;
+                if (viewMode === 'yearly') {
+                  return (
+                    <g transform={`translate(${barCenterX}, ${labelY})`}>
+                      <text
+                        textAnchor="middle"
+                        fill="var(--color-text-tertiary)"
+                        fontSize={10}
+                        fontFamily="var(--font-family)"
+                      >
+                        {point.shortLabel}
+                      </text>
+                    </g>
+                  );
+                }
                 return (
                   <g transform={`translate(${barCenterX}, ${labelY})`}>
                     <text
@@ -258,8 +353,19 @@ export default function MonthlySalesChart({ data }: Props) {
                       fontSize={10}
                       fontFamily="var(--font-family)"
                     >
-                      {labelText}
+                      {point.shortLabel}
                     </text>
+                    {point.shortLabel === 'Jan' && (
+                      <text
+                        y={YEAR_LABEL_OFFSET}
+                        textAnchor="middle"
+                        fill="var(--color-text-tertiary)"
+                        fontSize={10}
+                        fontFamily="var(--font-family)"
+                      >
+                        {point.label.split(' ')[1]}
+                      </text>
+                    )}
                   </g>
                 );
               })()}

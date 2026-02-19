@@ -46,8 +46,8 @@ export default function CSVUploader({ onImportComplete, onProgress }: CSVUploade
               fileName: file.name
             });
           },
-          error: (error) => {
-            reject(new Error(`Failed to parse ${file.name}: ${error.message}`));
+          error: (err: Error) => {
+            reject(new Error(`Failed to parse ${file.name}: ${err.message}`));
           }
         });
       }).catch((err) => {
@@ -81,6 +81,7 @@ export default function CSVUploader({ onImportComplete, onProgress }: CSVUploade
     try {
       for (let i = 0; i < csvFiles.length; i++) {
         const file = csvFiles[i];
+        if (!file) continue;
         setProgress({ current: i + 1, total: csvFiles.length, fileName: file.name });
         onProgress?.(i + 1, csvFiles.length, file.name);
 
