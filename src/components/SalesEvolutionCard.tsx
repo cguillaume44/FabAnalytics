@@ -23,7 +23,7 @@ import {
 import type { CSVRow } from '../types/csv';
 
 const CHART_COLORS = [
-  'var(--color-primary)',
+  'var(--color-chart-primary)',
   'var(--color-success)',
   'var(--color-warning)',
   'var(--color-danger)',

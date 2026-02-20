@@ -7,10 +7,13 @@
 }
 
 :root {
-  /* Fab.com Dark Mode Color Palette */
-  --color-primary: #BE8BFF;
-  --color-primary-hover: #C080FF;
-  --color-primary-light: rgba(190, 139, 255, 0.1);
+  /* UI Color Palette - blue/tech */
+  --color-primary: #3B82F6;
+  --color-primary-hover: #2563EB;
+  --color-primary-light: rgba(59, 130, 246, 0.1);
+  /* Bar chart only - keep distinct from UI */
+  --color-chart-primary: #BE8BFF;
+  --color-chart-primary-hover: #C080FF;
   --color-secondary: #A0A0A0;
   --color-success: #10b981;
   --color-danger: #ef4444;
@@ -175,7 +178,7 @@ body {
   left: -100%;
   width: 100%;
   height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(190, 139, 255, 0.2), transparent);
+  background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.2), transparent);
   transition: left var(--transition-slow);
 }
 
@@ -269,7 +272,7 @@ body {
 }
 
 .clipboard-importer-button:hover:not(:disabled) {
-  background: rgba(190, 139, 255, 0.18);
+  background: rgba(59, 130, 246, 0.18);
   transform: translateY(-2px);
   box-shadow: var(--shadow-lg);
 }
@@ -336,7 +339,7 @@ body {
   background: linear-gradient(90deg, var(--color-primary), var(--color-primary-hover));
   border-radius: var(--radius-sm);
   transition: width 0.3s ease;
-  box-shadow: 0 0 10px rgba(190, 139, 255, 0.5);
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.5);
 }
 
 .progress-text {
@@ -1008,7 +1011,7 @@ body {
 }
 
 .paste-importer-btn:hover {
-  background: rgba(190, 139, 255, 0.18);
+  background: rgba(59, 130, 246, 0.18);
   transform: translateY(-1px);
   box-shadow: var(--shadow-md);
 }
@@ -1509,7 +1512,7 @@ body {
 
 /* Make the brush background transparent so the area chart shows through */
 .sales-evolution-range-fg .recharts-brush-slide {
-  fill: var(--color-primary);
+  fill: var(--color-chart-primary);
   fill-opacity: 0.08;
 }
 
