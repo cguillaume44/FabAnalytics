@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { HiChevronDown, HiX, HiViewGrid, HiExternalLink } from 'react-icons/hi';
+import { HiChevronDown, HiX, HiViewGrid, HiExternalLink, HiCalendar } from 'react-icons/hi';
 import CSVUploader from './CSVUploader';
 import PasteImporter from './PasteImporter';
 import MonthlyImportGrid from './MonthlyImportGrid';
 import { parsePayoutReport } from '../utils/pasteParsers';
 import type { CSVRow, MonthlyReportRow, PayoutReportRow } from '../types/csv';
 import type { SourceStats, ImportResult } from '../types/import';
+import { formatPeriod } from '../utils/displayHelpers';
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -144,10 +145,18 @@ export default function ImportModal({
             </div>
             {csvStats && (
               <div className="accordion-stats">
-                <span>
-                  <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
-                  Rows: {csvStats.rows.toLocaleString()} · Columns: {csvStats.columns}
-                </span>
+                <div className="accordion-stats-inner">
+                  <span className="accordion-stats-line">
+                    <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                    Rows: {csvStats.rows.toLocaleString()}
+                  </span>
+                  {csvStats.firstDate != null && csvStats.lastDate != null && (
+                    <span className="accordion-stats-line">
+                      <HiCalendar style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                      First date: {csvStats.firstDate} · Last date: {csvStats.lastDate}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   className="accordion-clear-btn"
@@ -193,10 +202,12 @@ export default function ImportModal({
             </div>
             {monthlyStats && (
               <div className="accordion-stats">
-                <span>
-                  <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
-                  Rows: {monthlyStats.rows.toLocaleString()} · Columns: {monthlyStats.columns}
-                </span>
+                <div className="accordion-stats-inner">
+                  <span className="accordion-stats-line">
+                    <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                    Rows: {monthlyStats.rows.toLocaleString()}
+                  </span>
+                </div>
                 <button
                   type="button"
                   className="accordion-clear-btn"
@@ -245,10 +256,18 @@ export default function ImportModal({
             </div>
             {payoutStats && (
               <div className="accordion-stats">
-                <span>
-                  <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
-                  Rows: {payoutStats.rows.toLocaleString()} · Columns: {payoutStats.columns}
-                </span>
+                <div className="accordion-stats-inner">
+                  <span className="accordion-stats-line">
+                    <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                    Rows: {payoutStats.rows.toLocaleString()}
+                  </span>
+                  {payoutStats.firstMonth != null && payoutStats.lastMonth != null && (
+                    <span className="accordion-stats-line">
+                      <HiCalendar style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                      First month: {formatPeriod(payoutStats.firstMonth)} · Last month: {formatPeriod(payoutStats.lastMonth)}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   className="accordion-clear-btn"

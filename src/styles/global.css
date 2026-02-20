@@ -861,7 +861,7 @@ body {
 
 .accordion-stats {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--spacing-sm);
@@ -870,7 +870,13 @@ body {
   border-bottom: 1px solid var(--color-border-light);
 }
 
-.accordion-stats span {
+.accordion-stats-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.accordion-stats-line {
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-xs);

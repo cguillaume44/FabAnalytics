@@ -18,6 +18,7 @@ import {
   clearPayoutReports,
 } from './db/db';
 import { monthlyRowsToDisplay, payoutRowsToDisplay } from './utils/displayHelpers';
+import { getCsvDateRange, getPeriodRange } from './utils/sourceStats';
 import type { CSVRow, MonthlyReportRow, PayoutReportRow } from './types/csv';
 import type { ImportResult, SourceStats } from './types/import';
 import './styles/global.css';
@@ -53,27 +54,27 @@ export default function App() {
     () => computeMonthlySales(dailySales, monthlyReports, payoutReports),
     [dailySales, monthlyReports, payoutReports],
   );
-  const csvStats: SourceStats = useMemo(
-    () =>
-      dailySales.length > 0
-        ? { rows: dailySales.length, columns: Object.keys(dailySales[0] ?? {}).length }
-        : null,
-    [dailySales],
-  );
+  const csvStats: SourceStats = useMemo(() => {
+    if (dailySales.length === 0) return null;
+    const dateRange = getCsvDateRange(dailySales);
+    return {
+      rows: dailySales.length,
+      ...(dateRange ?? {}),
+    };
+  }, [dailySales]);
   const monthlyStats: SourceStats = useMemo(
     () =>
-      monthlyDisplay.length > 0
-        ? { rows: monthlyDisplay.length, columns: Object.keys(monthlyDisplay[0] ?? {}).length }
-        : null,
-    [monthlyDisplay],
+      monthlyDisplay.length > 0 ? { rows: monthlyDisplay.length } : null,
+    [monthlyDisplay.length],
   );
-  const payoutStats: SourceStats = useMemo(
-    () =>
-      payoutDisplay.length > 0
-        ? { rows: payoutDisplay.length, columns: Object.keys(payoutDisplay[0] ?? {}).length }
-        : null,
-    [payoutDisplay],
-  );
+  const payoutStats: SourceStats = useMemo(() => {
+    if (payoutReports.length === 0) return null;
+    const periodRange = getPeriodRange(payoutReports.map((r) => r.period));
+    return {
+      rows: payoutDisplay.length,
+      ...(periodRange ?? {}),
+    };
+  }, [payoutReports, payoutDisplay.length]);
 
   useEffect(() => {
     const load = async () => {

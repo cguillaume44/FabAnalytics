@@ -9,7 +9,8 @@ function usd(n: number): string {
   return n === 0 ? '-' : `$${n.toFixed(2)}`;
 }
 
-function formatPeriod(period: string): string {
+/** Format YYYY-MM to "January 2023". */
+export function formatPeriod(period: string): string {
   const [y, m] = period.split('-');
   const mi = parseInt(m ?? '0', 10);
   return `${MONTH_NAMES[mi] ?? m} ${y}`;
