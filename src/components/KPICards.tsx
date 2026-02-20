@@ -47,8 +47,6 @@ export default function KPICards({ data, viewMode, privacyMask = false }: Props)
     });
   }, [data, viewMode]);
 
-  if (data.length === 0) return null;
-
   const isYearly = viewMode === 'yearly';
   const bestLabel = isYearly ? 'Best Year' : 'Best Month';
   const worstLabel = isYearly ? 'Worst Year' : 'Worst Month';
@@ -56,32 +54,42 @@ export default function KPICards({ data, viewMode, privacyMask = false }: Props)
   const medianLabel = isYearly ? 'Median per year' : 'Median payout';
   const periodDisplay = (label: string) => (isYearly ? label.split(' ')[1] ?? label : label);
 
+  const hasData = data.length > 0;
+
   return (
     <div className="kpi-cards">
-      {kpis.bestPeriod && (
+      {hasData && kpis.bestPeriod ? (
         <KPICard label={bestLabel} formulaHelp={FORMULA.bestPeriod}>
           {formatCurrency(kpis.bestPeriod.value, privacyMask)}
           <span className="kpi-card-date-inline">{periodDisplay(kpis.bestPeriod.label)}</span>
         </KPICard>
+      ) : (
+        <KPICard label={bestLabel} formulaHelp={FORMULA.bestPeriod}>
+          ---
+        </KPICard>
       )}
 
-      {kpis.worstPeriod && (
+      {hasData && kpis.worstPeriod ? (
         <KPICard label={worstLabel} formulaHelp={FORMULA.worstPeriod}>
           {formatCurrency(kpis.worstPeriod.value, privacyMask)}
           <span className="kpi-card-date-inline">{periodDisplay(kpis.worstPeriod.label)}</span>
         </KPICard>
+      ) : (
+        <KPICard label={worstLabel} formulaHelp={FORMULA.worstPeriod}>
+          ---
+        </KPICard>
       )}
 
       <KPICard label={averageLabel} formulaHelp={FORMULA.average}>
-        {formatCurrency(kpis.average, privacyMask)}
+        {hasData ? formatCurrency(kpis.average, privacyMask) : '---'}
       </KPICard>
 
       <KPICard label={medianLabel} formulaHelp={FORMULA.median}>
-        {formatCurrency(kpis.median, privacyMask)}
+        {hasData ? formatCurrency(kpis.median, privacyMask) : '---'}
       </KPICard>
 
       <KPICard label="Total Payout" formulaHelp={FORMULA.totalPayout}>
-        {formatCurrency(kpis.totalSales, privacyMask)}
+        {hasData ? formatCurrency(kpis.totalSales, privacyMask) : '---'}
       </KPICard>
     </div>
   );

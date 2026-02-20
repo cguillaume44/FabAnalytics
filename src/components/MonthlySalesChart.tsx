@@ -148,7 +148,24 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
     return () => observer.disconnect();
   }, []);
 
-  if (data.length === 0) return null;
+  if (data.length === 0) {
+    return (
+      <div className="monthly-sales-chart">
+        <div className="monthly-sales-chart-header">
+          <div className="monthly-sales-chart-header-left">
+            <h3 className="monthly-sales-chart-title">
+              {viewMode === 'monthly' ? 'Monthly payout' : 'Yearly payout'}
+            </h3>
+          </div>
+          <span className="monthly-sales-chart-source">Data source: Monthly payout history</span>
+        </div>
+        <div className="empty-state">
+          <h2>No Dataset Loaded</h2>
+          <p>Import your sales data to get started with analytics</p>
+        </div>
+      </div>
+    );
+  }
 
   const maxSales = Math.max(...displayData.map((d) => d.sales), 1);
 

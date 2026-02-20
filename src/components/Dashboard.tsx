@@ -24,17 +24,6 @@ export default function Dashboard({
   const [viewMode, setViewMode] = useState<ChartViewMode>('monthly');
   const [privacyMask, setPrivacyMask] = useState(false);
 
-  if (!hasData) {
-    return (
-      <div className="card">
-        <div className="empty-state">
-          <h2>No Dataset Loaded</h2>
-          <p>Import your sales data to get started with analytics</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <>
       <div className="privacy-toggle-row" role="group" aria-label="Privacy">
@@ -51,17 +40,15 @@ export default function Dashboard({
           Replaces $ amounts with **$ in KPIs and chart axes. Quantities and % are unchanged.
         </span>
       </div>
-      {monthlySalesData.length > 0 && (
-        <div className="card">
-          <MonthlySalesChart
-            data={monthlySalesData}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            privacyMask={privacyMask}
-          />
-          <KPICards data={monthlySalesData} viewMode={viewMode} privacyMask={privacyMask} />
-        </div>
-      )}
+      <div className="card">
+        <MonthlySalesChart
+          data={monthlySalesData}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          privacyMask={privacyMask}
+        />
+        <KPICards data={monthlySalesData} viewMode={viewMode} privacyMask={privacyMask} />
+      </div>
       <SalesEvolutionCard dailySales={dailySales} privacyMask={privacyMask} />
       <CatalogAnalysisCard
         dailySales={dailySales}

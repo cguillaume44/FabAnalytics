@@ -22,18 +22,69 @@ import {
 } from '../utils/salesEvolution';
 import type { CSVRow } from '../types/csv';
 
-const CHART_COLORS = [
-  'var(--color-chart-primary)',
-  'var(--color-success)',
-  'var(--color-warning)',
-  'var(--color-danger)',
-  'var(--color-secondary)',
-  '#7c3aed',
-  '#0ea5e9',
-  '#f59e0b',
-  '#ec4899',
-  '#14b8a6',
-];
+/**
+ * Convert HSV to RGB color values
+ * @param h Hue (0-1)
+ * @param s Saturation (0-1)
+ * @param v Value/Brightness (0-1)
+ * @returns RGB hex color string (e.g., "#ff0000")
+ */
+function hsvToRgb(h: number, s: number, v: number): string {
+  const c = v * s;
+  const x = c * (1 - Math.abs(((h * 6) % 2) - 1));
+  const m = v - c;
+  
+  let r = 0, g = 0, b = 0;
+  
+  if (h < 1/6) {
+    r = c; g = x; b = 0;
+  } else if (h < 2/6) {
+    r = x; g = c; b = 0;
+  } else if (h < 3/6) {
+    r = 0; g = c; b = x;
+  } else if (h < 4/6) {
+    r = 0; g = x; b = c;
+  } else if (h < 5/6) {
+    r = x; g = 0; b = c;
+  } else {
+    r = c; g = 0; b = x;
+  }
+  
+  r = Math.round((r + m) * 255);
+  g = Math.round((g + m) * 255);
+  b = Math.round((b + m) * 255);
+  
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
+/**
+ * Generate a color palette with evenly spaced hues around the color wheel
+ * @param count Number of colors to generate
+ * @returns Array of hex color strings
+ */
+function generateColorPalette(count: number): string[] {
+  if (count === 0) return [];
+  
+  const colors: string[] = [];
+  const saturation = 0.72;  // Saturation set to 0.72
+  const brightness = 0.7;   // Reduced brightness for less bright colors
+  
+  // Clamp hue range to avoid dark colors (avoid very low and very high hues)
+  // Use range 0.05 to 0.95 to avoid darkest hues at extremes
+  const hueMin = 0.05;
+  const hueMax = 0.95;
+  const hueRange = hueMax - hueMin;
+  
+  for (let i = 0; i < count; i++) {
+    // Calculate evenly spaced hue: h_i = (i / N) mod 1
+    const hueRaw = (i / count) % 1;
+    // Map to clamped range
+    const hue = hueMin + (hueRaw * hueRange);
+    colors.push(hsvToRgb(hue, saturation, brightness));
+  }
+  
+  return colors;
+}
 
 function formatUSD(n: number): string {
   if (n >= 1000) return `$${(n / 1000).toFixed(1)}k`;
@@ -185,6 +236,12 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
     [dailySales],
   );
 
+  // Generate dynamic color palette based on number of assets
+  const chartColors = useMemo(
+    () => generateColorPalette(assetKeys.length),
+    [assetKeys.length],
+  );
+
   const [brushRange, setBrushRange] = useState<{ startIndex: number; endIndex: number } | null>(null);
 
   const visibleSlice = useMemo(() => {
@@ -334,6 +391,27 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
     [rawChartData, assetKeys],
   );
 
+  /** Sort assets by total sales across all periods (descending: highest at bottom) */
+  const sortedAssetKeys = useMemo(() => {
+    if (chartData.length === 0) return assetKeys;
+    
+    // Calculate total sales per asset across all periods
+    const totals = new Map<string, number>();
+    chartData.forEach((point) => {
+      assetKeys.forEach((key) => {
+        const value = Number(point[key] || 0);
+        totals.set(key, (totals.get(key) || 0) + value);
+      });
+    });
+    
+    // Sort by total sales (descending) - highest selling assets at bottom of stack
+    return [...assetKeys].sort((a, b) => {
+      const totalA = totals.get(a) || 0;
+      const totalB = totals.get(b) || 0;
+      return totalB - totalA; // Descending order
+    });
+  }, [chartData, assetKeys]);
+
   const visibleAssetKeys = useMemo(() => {
     const set = new Set<string>();
     for (const point of visibleSlice) {
@@ -342,8 +420,9 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
         if (typeof v === 'number' && v > 0) set.add(key);
       }
     }
-    return assetKeys.filter((k) => set.has(k));
-  }, [visibleSlice, assetKeys]);
+    // Return visible keys in sorted order
+    return sortedAssetKeys.filter((k) => set.has(k));
+  }, [visibleSlice, assetKeys, sortedAssetKeys]);
 
   const handleBrushChange = useCallback(
     (range: { startIndex?: number; endIndex?: number }) => {
@@ -378,7 +457,8 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
       }
       if (payloadByKey.size === 0) return null;
       // Order tooltip entries to match visual stack: top bar first, bottom bar last
-      const orderedEntries = [...assetKeys]
+      // sortedAssetKeys has highest at bottom, so reverse to show top (lowest) first
+      const orderedEntries = [...sortedAssetKeys]
         .reverse()
         .filter((key) => payloadByKey.has(key))
         .map((key) => ({ key, p: payloadByKey.get(key)! }));
@@ -456,7 +536,7 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
         </div>
       );
     },
-    [assetDisplayNames, privacyMask, granularity, chartData, indexRanges, visibleSlice, quantityData, assetKeys],
+    [assetDisplayNames, privacyMask, granularity, chartData, indexRanges, visibleSlice, quantityData, assetKeys, sortedAssetKeys],
   );
 
   const renderLegend = useCallback(
@@ -636,24 +716,28 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
               tick={{ fill: 'var(--color-text-secondary)', fontSize: 12 }}
             />
             <Tooltip content={renderTooltipContent} />
-            {assetKeys.map((dataKey, i) => (
-              <Bar
-                key={dataKey}
-                dataKey={dataKey}
-                stackId="1"
-                fill={CHART_COLORS[i % CHART_COLORS.length]}
-                radius={[0, 0, 0, 0]}
-              />
-            ))}
+            {sortedAssetKeys.map((dataKey) => {
+              // Map sorted asset key back to original index for color
+              const originalIndex = assetKeys.indexOf(dataKey);
+              return (
+                <Bar
+                  key={dataKey}
+                  dataKey={dataKey}
+                  stackId="1"
+                  fill={chartColors[originalIndex]}
+                  radius={[0, 0, 0, 0]}
+                />
+              );
+            })}
           </BarChart>
         </ResponsiveContainer>
         <div style={{ paddingTop: '24px' }}>
-          {renderLegend({ payload: visibleAssetKeys.map((key, i) => {
+          {renderLegend({ payload: visibleAssetKeys.map((key) => {
             const assetIndex = assetKeys.indexOf(key);
             return {
               value: assetDisplayNames[key] ?? key,
               dataKey: key,
-              color: CHART_COLORS[assetIndex % CHART_COLORS.length],
+              color: chartColors[assetIndex],
             };
           }) })}
         </div>
