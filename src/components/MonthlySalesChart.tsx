@@ -85,6 +85,7 @@ interface Props {
   data: MonthlySalesPoint[];
   viewMode: ChartViewMode;
   onViewModeChange: (mode: ChartViewMode) => void;
+  privacyMask?: boolean;
 }
 
 /** One point for rendering (monthly or yearly) */
@@ -105,7 +106,11 @@ const Y_TICK_COUNT = 5;
 const LABEL_ANGLE = -90;
 const YEAR_LABEL_OFFSET = 26; /* px below month label for horizontal year */
 
-export default function MonthlySalesChart({ data, viewMode, onViewModeChange }: Props) {
+function formatCurrency(n: number, mask: boolean): string {
+  return mask ? '**$' : formatUSD(n);
+}
+
+export default function MonthlySalesChart({ data, viewMode, onViewModeChange, privacyMask = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [hovered, setHovered] = useState<number | null>(null);
@@ -228,7 +233,7 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange }: 
                 fontSize={11}
                 fontFamily="var(--font-family)"
               >
-                {formatUSD(tick)}
+                {formatCurrency(tick, privacyMask)}
               </text>
             </g>
           );
@@ -321,7 +326,7 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange }: 
                     fontWeight={600}
                     fontFamily="var(--font-family)"
                   >
-                    ${Math.round(point.sales)}
+                    {formatCurrency(point.sales, privacyMask)}
                   </text>
                 </g>
               )}

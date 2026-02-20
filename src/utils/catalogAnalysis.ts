@@ -184,7 +184,7 @@ export function getCatalogLeaderboard(
     const qty = qtyCol ? parseNum(row[qtyCol] ?? '') : 0;
     const rev = revCol ? parseNum(row[revCol] ?? '') : 0;
     const period =
-      periodCol && row[periodCol] ? parsePeriod(row[periodCol]) : null;
+      periodCol && row[periodCol] ? parsePeriod(row[periodCol] ?? '') : null;
     if (existing) {
       existing.quantity += qty;
       existing.revenue += rev;

@@ -7,6 +7,7 @@ import KPICard from './KPICard';
 interface Props {
   data: MonthlySalesPoint[];
   viewMode: ChartViewMode;
+  privacyMask?: boolean;
 }
 
 function formatUSD(n: number): string {
@@ -32,7 +33,11 @@ const FORMULA = {
   totalPayout: 'Sum of all period payouts. Formula: Σ payout for each period.',
 } as const;
 
-export default function KPICards({ data, viewMode }: Props) {
+function formatCurrency(n: number, mask: boolean): string {
+  return mask ? '**$' : formatUSD(n);
+}
+
+export default function KPICards({ data, viewMode, privacyMask = false }: Props) {
   const kpis = useMemo(() => {
     const sourceData = viewMode === 'yearly' ? aggregateByYear(data) : data;
     const isYearly = viewMode === 'yearly';
@@ -55,28 +60,28 @@ export default function KPICards({ data, viewMode }: Props) {
     <div className="kpi-cards">
       {kpis.bestPeriod && (
         <KPICard label={bestLabel} formulaHelp={FORMULA.bestPeriod}>
-          {formatUSD(kpis.bestPeriod.value)}
+          {formatCurrency(kpis.bestPeriod.value, privacyMask)}
           <span className="kpi-card-date-inline">{periodDisplay(kpis.bestPeriod.label)}</span>
         </KPICard>
       )}
 
       {kpis.worstPeriod && (
         <KPICard label={worstLabel} formulaHelp={FORMULA.worstPeriod}>
-          {formatUSD(kpis.worstPeriod.value)}
+          {formatCurrency(kpis.worstPeriod.value, privacyMask)}
           <span className="kpi-card-date-inline">{periodDisplay(kpis.worstPeriod.label)}</span>
         </KPICard>
       )}
 
       <KPICard label={averageLabel} formulaHelp={FORMULA.average}>
-        {formatUSD(kpis.average)}
+        {formatCurrency(kpis.average, privacyMask)}
       </KPICard>
 
       <KPICard label={medianLabel} formulaHelp={FORMULA.median}>
-        {formatUSD(kpis.median)}
+        {formatCurrency(kpis.median, privacyMask)}
       </KPICard>
 
       <KPICard label="Total Payout" formulaHelp={FORMULA.totalPayout}>
-        {formatUSD(kpis.totalSales)}
+        {formatCurrency(kpis.totalSales, privacyMask)}
       </KPICard>
     </div>
   );

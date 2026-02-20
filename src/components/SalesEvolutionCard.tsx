@@ -1,0 +1,663 @@
+import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
+import {
+  BarChart,
+  Bar,
+  Line,
+  Area,
+  AreaChart,
+  ComposedChart,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+  Brush,
+} from 'recharts';
+import {
+  getSalesEvolutionSeries,
+  aggregateSeriesByRange,
+  getOverviewForBrush,
+  type Granularity,
+} from '../utils/salesEvolution';
+import type { CSVRow } from '../types/csv';
+
+const CHART_COLORS = [
+  'var(--color-primary)',
+  'var(--color-success)',
+  'var(--color-warning)',
+  'var(--color-danger)',
+  'var(--color-secondary)',
+  '#7c3aed',
+  '#0ea5e9',
+  '#f59e0b',
+  '#ec4899',
+  '#14b8a6',
+];
+
+function formatUSD(n: number): string {
+  if (n >= 1000) return `$${(n / 1000).toFixed(1)}k`;
+  return `$${n.toFixed(0)}`;
+}
+
+function formatCurrency(n: number, mask: boolean): string {
+  return mask ? '**$' : formatUSD(n);
+}
+
+/** Convert week key "YYYY-Www" to day range (e.g. "15–21 Jan") using same week logic as getWeekKey */
+function getWeekRangeLabel(weekKey: string): string {
+  const match = weekKey.match(/^(\d{4})-W(\d{2})$/);
+  if (!match) return weekKey;
+  const year = parseInt(match[1]!, 10);
+  const weekNum = parseInt(match[2]!, 10);
+  const startDayOfYear = (weekNum - 1) * 7 + 1;
+  const endDayOfYear = weekNum * 7;
+  const startDate = new Date(year, 0, startDayOfYear);
+  const endDate = new Date(year, 0, endDayOfYear);
+  const monthStr = endDate.toLocaleString('en-US', { month: 'short' });
+  const startDay = startDate.getDate();
+  const endDay = endDate.getDate();
+  const endMonth = endDate.getMonth();
+  const startMonth = startDate.getMonth();
+  if (startMonth !== endMonth) {
+    const startMonthStr = startDate.toLocaleString('en-US', { month: 'short' });
+    return `${startDay} ${startMonthStr} – ${endDay} ${monthStr}`;
+  }
+  return `${startDay}–${endDay} ${monthStr}`;
+}
+
+function formatChartDate(ymd: string, granularity?: Granularity): string {
+  if (granularity === 'month' && /^\d{4}-\d{2}$/.test(ymd)) {
+    const d = new Date(ymd + '-01T12:00:00');
+    return d.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+  }
+  if (granularity === 'week' && /^\d{4}-W\d{2}$/.test(ymd)) {
+    return getWeekRangeLabel(ymd);
+  }
+  const d = new Date(ymd + 'T12:00:00');
+  const month = d.toLocaleString('en-US', { month: 'short' });
+  const day = d.getDate();
+  const year = d.getFullYear();
+  return `${month} ${day}, ${year}`;
+}
+
+function formatAxisDate(ymd: string, granularity?: Granularity): string {
+  const parts = getAxisLabelParts(ymd, granularity);
+  return parts.line2 ? `${parts.line1}\n${parts.line2}` : parts.line1;
+}
+
+/** Returns two lines for weekly/daily axis: day or day range on line1, month on line2. Month-only for monthly. */
+function getAxisLabelParts(
+  ymd: string,
+  granularity?: Granularity,
+): { line1: string; line2: string } {
+  if (granularity === 'month' && /^\d{4}-\d{2}$/.test(ymd)) {
+    const d = new Date(ymd + '-01T12:00:00');
+    return {
+      line1: d.toLocaleString('en-US', { month: 'short', year: '2-digit' }),
+      line2: '',
+    };
+  }
+  if (granularity === 'week' && /^\d{4}-W\d{2}$/.test(ymd)) {
+    const match = ymd.match(/^(\d{4})-W(\d{2})$/);
+    if (!match) return { line1: ymd, line2: '' };
+    const year = parseInt(match[1]!, 10);
+    const weekNum = parseInt(match[2]!, 10);
+    const startDayOfYear = (weekNum - 1) * 7 + 1;
+    const endDayOfYear = weekNum * 7;
+    const startDate = new Date(year, 0, startDayOfYear);
+    const endDate = new Date(year, 0, endDayOfYear);
+    const monthStr = endDate.toLocaleString('en-US', { month: 'short' });
+    const startDay = startDate.getDate();
+    const endDay = endDate.getDate();
+    const startMonth = startDate.getMonth();
+    const endMonth = endDate.getMonth();
+    if (startMonth !== endMonth) {
+      const startMonthStr = startDate.toLocaleString('en-US', { month: 'short' });
+      return { line1: `${startDay} ${startMonthStr} – ${endDay} ${monthStr}`, line2: '' };
+    }
+    return { line1: `${startDay}–${endDay}`, line2: monthStr };
+  }
+  if (granularity === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+    const d = new Date(ymd + 'T12:00:00');
+    return {
+      line1: String(d.getDate()),
+      line2: d.toLocaleString('en-US', { month: 'short' }),
+    };
+  }
+  const d = new Date(ymd + 'T12:00:00');
+  const single = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
+  return { line1: single, line2: '' };
+}
+
+/** XAxis tick that shows day/range on first line and month on second line for weekly/daily */
+function AxisTickTwoLine(props: {
+  x?: number;
+  y?: number;
+  payload?: { value?: string };
+  granularity?: Granularity;
+  chartData?: SalesEvolutionPoint[];
+}) {
+  const { x = 0, y = 0, payload, granularity, chartData = [] } = props;
+  const value = payload?.value ?? '';
+  
+  // For daily granularity, only show month on first day of each month
+  let shouldShowMonth = true;
+  if (granularity === 'day' && chartData.length > 0) {
+    const currentDate = String(value);
+    const currentIndex = chartData.findIndex((d) => d.date === currentDate);
+    if (currentIndex > 0) {
+      const prevDate = chartData[currentIndex - 1]?.date;
+      if (prevDate) {
+        const currentMonth = currentDate.slice(0, 7); // YYYY-MM
+        const prevMonth = prevDate.slice(0, 7);
+        // Only show month if this is the first day of a new month
+        shouldShowMonth = currentMonth !== prevMonth;
+      } else {
+        // First item always shows month
+        shouldShowMonth = true;
+      }
+    } else {
+      // First item always shows month
+      shouldShowMonth = true;
+    }
+  }
+  
+  const { line1, line2 } = getAxisLabelParts(String(value), granularity);
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text textAnchor="middle" fill="var(--color-text-secondary)" fontSize={12}>
+        <tspan x={0} dy={0}>{line1}</tspan>
+        {line2 && shouldShowMonth ? <tspan x={0} dy="1.2em">{line2}</tspan> : null}
+      </text>
+    </g>
+  );
+}
+
+interface SalesEvolutionCardProps {
+  dailySales: CSVRow[];
+  privacyMask?: boolean;
+}
+
+export default function SalesEvolutionCard({ dailySales, privacyMask = false }: SalesEvolutionCardProps) {
+  const { series, assetKeys, assetDisplayNames, quantityData } = useMemo(
+    () => getSalesEvolutionSeries(dailySales),
+    [dailySales],
+  );
+
+  const [brushRange, setBrushRange] = useState<{ startIndex: number; endIndex: number } | null>(null);
+
+  const visibleSlice = useMemo(() => {
+    if (!brushRange || series.length === 0) return series;
+    const start = Math.max(0, brushRange.startIndex);
+    const end = Math.min(series.length - 1, Math.max(start, brushRange.endIndex));
+    return series.slice(start, end + 1);
+  }, [series, brushRange]);
+
+  const { overviewData, overviewIndexRanges } = useMemo(
+    () => getOverviewForBrush(series, assetKeys),
+    [series, assetKeys],
+  );
+
+  /** Weekly overview data for the range selector (less smooth than monthly). */
+  const { overviewDataWithMa, weeklyIndexRanges } = useMemo(() => {
+    if (series.length === 0 || assetKeys.length === 0) return { overviewDataWithMa: [], weeklyIndexRanges: [] };
+    // Aggregate by week for the range selector
+    const getWeekKey = (ymd: string): string => {
+      const d = new Date(ymd + 'T12:00:00');
+      const startOfYear = new Date(d.getFullYear(), 0, 1);
+      const msPerDay = 86400000;
+      const days = Math.floor((d.getTime() - startOfYear.getTime()) / msPerDay);
+      const weekNum = Math.floor(days / 7) + 1;
+      return `${d.getFullYear()}-W${String(weekNum).padStart(2, '0')}`;
+    };
+    const byWeek = new Map<string, { total: number; date: string; start: number; end: number }>();
+    for (let i = 0; i < series.length; i++) {
+      const p = series[i]!;
+      const weekKey = getWeekKey(p.date);
+      let total = 0;
+      for (const k of assetKeys) {
+        const v = Number(p[k]);
+        if (v > 0) total += v;
+      }
+      const existing = byWeek.get(weekKey);
+      if (existing) {
+        existing.total += total;
+        existing.end = i;
+      } else {
+        byWeek.set(weekKey, { total, date: weekKey, start: i, end: i });
+      }
+    }
+    const sorted = [...byWeek.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const data = sorted.map(([, v]) => ({ date: v.date, movingAvg: v.total }));
+    const ranges = sorted.map(([, v]) => ({ start: v.start, end: v.end }));
+    return { overviewDataWithMa: data, weeklyIndexRanges: ranges };
+  }, [series, assetKeys]);
+
+  /** Month dividers for the range selector overlay: positions (0–1) and 3-letter labels. */
+  const monthDividers = useMemo(() => {
+    if (overviewDataWithMa.length < 2) return [];
+    const weekToMonth = (weekKey: string): { label: string; key: string } => {
+      const m = weekKey.match(/^(\d{4})-W(\d{2})$/);
+      if (!m) return { label: '', key: '' };
+      const year = parseInt(m[1]!, 10);
+      const weekNum = parseInt(m[2]!, 10);
+      const midDayOfYear = (weekNum - 1) * 7 + 4;
+      const d = new Date(year, 0, midDayOfYear);
+      const mon = d.toLocaleString('en-US', { month: 'short' });
+      const yr = String(d.getFullYear()).slice(2);
+      return { label: mon, year: d.getFullYear(), month: d.getMonth(), key: `${d.getFullYear()}-${String(d.getMonth()).padStart(2, '0')}` };
+    };
+    const total = overviewDataWithMa.length;
+    const dividers: { label: string; year: number | null; position: number }[] = [];
+    let prevKey = weekToMonth(overviewDataWithMa[0]!.date).key;
+    for (let i = 1; i < total; i++) {
+      const { label, year, month, key } = weekToMonth(overviewDataWithMa[i]!.date);
+      if (key !== prevKey) {
+        dividers.push({ label, year: month === 0 ? year : null, position: i / (total - 1) });
+        prevKey = key;
+      }
+    }
+    return dividers;
+  }, [overviewDataWithMa]);
+
+  /** When brush is active, base granularity on number of overview (monthly) segments so the same range size keeps the same view when moving the selection. */
+  const preferredGranularity = useMemo((): Granularity | undefined => {
+    if (!brushRange || overviewIndexRanges.length === 0) return undefined;
+    const start = brushRange.startIndex;
+    const end = brushRange.endIndex;
+    let count = 0;
+    for (const r of overviewIndexRanges) {
+      if (r.end >= start && r.start <= end) count++;
+    }
+    if (count <= 0) return undefined;
+    // Daily aggregation triggers sooner: use daily for up to 4 months instead of 2
+    if (count <= 4) return 'day';
+    if (count <= 8) return 'week';
+    return 'month';
+  }, [brushRange, overviewIndexRanges]);
+
+  const { chartData: rawChartData, indexRanges, granularity } = useMemo(
+    () => aggregateSeriesByRange(visibleSlice, assetKeys, preferredGranularity),
+    [visibleSlice, assetKeys, preferredGranularity],
+  );
+
+  /** Calculate X-axis label interval based on number of data points in the visible range */
+  const xAxisInterval = useMemo(() => {
+    // Use rawChartData length (same as chartData length, just before clamping negatives)
+    const numPoints = rawChartData.length;
+    
+    if (granularity === 'day') {
+      // For daily granularity, adjust interval based on number of days
+      // interval=0 shows all labels, interval=1 shows every other label (every 2 days), etc.
+      if (numPoints <= 30) return 0; // Every day for ≤30 days
+      if (numPoints <= 90) return 1; // Every 2 days for ≤90 days (skip 1)
+      if (numPoints <= 150) return 2; // Every 3 days for ≤150 days (skip 2)
+      if (numPoints <= 210) return 3; // Every 4 days for ≤210 days (skip 3)
+      // For larger ranges, calculate to show approximately 30-40 labels
+      return Math.max(3, Math.floor(numPoints / 30) - 1);
+    }
+    
+    if (granularity === 'week') {
+      // For weekly granularity, adjust interval based on number of weeks
+      if (numPoints <= 12) return 0; // Every week for ≤12 weeks (~3 months)
+      if (numPoints <= 24) return 1; // Every 2 weeks for ≤24 weeks (~6 months)
+      if (numPoints <= 36) return 2; // Every 3 weeks for ≤36 weeks (~9 months)
+      // For larger ranges, calculate to show approximately 12-15 labels
+      return Math.max(2, Math.floor(numPoints / 12) - 1);
+    }
+    
+    if (granularity === 'month') {
+      // For monthly granularity, adjust interval based on number of months
+      if (numPoints <= 6) return 0; // Every month for ≤6 months
+      if (numPoints <= 12) return 0; // Every month for ≤12 months (1 year)
+      if (numPoints <= 24) return 1; // Every 2 months for ≤24 months (2 years)
+      if (numPoints <= 36) return 2; // Every 3 months for ≤36 months (3 years)
+      // For larger ranges, calculate to show approximately 12-15 labels
+      return Math.max(2, Math.floor(numPoints / 12) - 1);
+    }
+    
+    return 0;
+  }, [granularity, rawChartData.length]);
+
+  /** Clamp negative sales to 0 so they are ignored in the graph; Y axis stays min 0. */
+  const chartData = useMemo(
+    () =>
+      rawChartData.map((point) => {
+        const next: Record<string, string | number> = { date: point.date };
+        for (const key of assetKeys) {
+          const v = point[key];
+          next[key] = typeof v === 'number' && v < 0 ? 0 : (v ?? 0);
+        }
+        return next as typeof point;
+      }),
+    [rawChartData, assetKeys],
+  );
+
+  const visibleAssetKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const point of visibleSlice) {
+      for (const key of assetKeys) {
+        const v = point[key];
+        if (typeof v === 'number' && v > 0) set.add(key);
+      }
+    }
+    return assetKeys.filter((k) => set.has(k));
+  }, [visibleSlice, assetKeys]);
+
+  const handleBrushChange = useCallback(
+    (range: { startIndex?: number; endIndex?: number }) => {
+      if (
+        range.startIndex == null ||
+        range.endIndex == null ||
+        weeklyIndexRanges.length === 0
+      ) return;
+      const rs = Math.max(0, Math.min(range.startIndex, weeklyIndexRanges.length - 1));
+      const re = Math.max(rs, Math.min(range.endIndex, weeklyIndexRanges.length - 1));
+      const newStart = weeklyIndexRanges[rs]!.start;
+      const newEnd = weeklyIndexRanges[re]!.end;
+      setBrushRange({
+        startIndex: newStart,
+        endIndex: Math.min(newEnd, series.length - 1),
+      });
+    },
+    [weeklyIndexRanges, series.length],
+  );
+
+  const renderTooltipContent = useCallback(
+    (props: {
+      active?: boolean;
+      payload?: Array<{ name?: string; dataKey?: string; value?: number; color?: string }>;
+      label?: string;
+    }) => {
+      if (!props.active || !props.payload || !props.label) return null;
+      const payloadByKey = new Map<string, { name?: string; dataKey?: string; value?: number; color?: string }>();
+      for (const p of props.payload) {
+        const key = p.dataKey ?? p.name ?? '';
+        if (key && Number(p.value) > 0) payloadByKey.set(key, p);
+      }
+      if (payloadByKey.size === 0) return null;
+      // Order tooltip entries to match visual stack: top bar first, bottom bar last
+      const orderedEntries = [...assetKeys]
+        .reverse()
+        .filter((key) => payloadByKey.has(key))
+        .map((key) => ({ key, p: payloadByKey.get(key)! }));
+      
+      // Calculate aggregated quantity for the tooltip date
+      const tooltipDate = String(props.label);
+      const quantitiesByAsset: Record<string, number> = {};
+      
+      // Find the date range in the original series that corresponds to this aggregated point
+      const chartDataIndex = chartData.findIndex((d) => d.date === tooltipDate);
+      if (chartDataIndex >= 0 && chartDataIndex < indexRanges.length) {
+        const range = indexRanges[chartDataIndex]!;
+        // Sum quantities from the original series for this date range
+        for (let i = range.start; i <= range.end; i++) {
+          const originalPoint = visibleSlice[i];
+          if (originalPoint) {
+            const dateKey = originalPoint.date;
+            const qtyMap = quantityData.get(dateKey);
+            if (qtyMap) {
+              for (const assetKey of assetKeys) {
+                const qty = qtyMap.get(assetKey) ?? 0;
+                quantitiesByAsset[assetKey] = (quantitiesByAsset[assetKey] ?? 0) + qty;
+              }
+            }
+          }
+        }
+      } else {
+        // Fallback: try direct lookup for daily granularity
+        const qtyMap = quantityData.get(tooltipDate);
+        if (qtyMap) {
+          for (const assetKey of assetKeys) {
+            const qty = qtyMap.get(assetKey) ?? 0;
+            quantitiesByAsset[assetKey] = qty;
+          }
+        }
+      }
+      
+      // Calculate total quantity from all assets
+      const totalQuantity = Object.values(quantitiesByAsset).reduce((sum, qty) => sum + qty, 0);
+      
+      return (
+        <div
+          className="recharts-default-tooltip"
+          style={{
+            padding: '8px 12px',
+            background: 'var(--color-bg-secondary)',
+            border: '1px solid var(--color-border)',
+            borderRadius: 'var(--radius-md)',
+            zIndex: 9999,
+            position: 'relative',
+          }}
+        >
+          <p style={{ margin: '0 0 6px 0', color: 'var(--color-text-primary)', fontWeight: 600 }}>
+            {formatChartDate(tooltipDate, granularity)}
+          </p>
+          <p style={{ margin: '0 0 6px 0', fontSize: 11, color: 'var(--color-text-tertiary)' }}>
+            {granularity === 'day' ? 'Sales for this day' : granularity === 'week' ? 'Sales for this week' : 'Sales for this month'}
+          </p>
+          <ul style={{ margin: 0, paddingLeft: '1em' }}>
+            {orderedEntries.map(({ key: assetKey, p }) => {
+              const qty = quantitiesByAsset[assetKey] ?? 0;
+              return (
+                <li key={assetKey} style={{ color: p.color ?? 'inherit', marginBottom: 2 }}>
+                  {assetDisplayNames[assetKey] ?? assetKey}: {formatCurrency(Number(p.value), privacyMask)}
+                  {qty > 0 && <span style={{ marginLeft: '8px', fontSize: '0.9em', opacity: 0.8 }}>({qty.toLocaleString()} units)</span>}
+                </li>
+              );
+            })}
+          </ul>
+          {totalQuantity > 0 && (
+            <p style={{ margin: '6px 0 0 0', paddingTop: '6px', borderTop: '1px solid var(--color-border)', fontSize: 11, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+              Total: {formatCurrency(orderedEntries.reduce((sum, { p }) => sum + Number(p.value), 0), privacyMask)} ({totalQuantity.toLocaleString()} units)
+            </p>
+          )}
+        </div>
+      );
+    },
+    [assetDisplayNames, privacyMask, granularity, chartData, indexRanges, visibleSlice, quantityData, assetKeys],
+  );
+
+  const renderLegend = useCallback(
+    (props: { payload?: Array<{ value: string; dataKey: string; color: string }> }) => {
+      if (!props.payload) return null;
+      const filtered = props.payload.filter((p) => visibleAssetKeys.includes(p.dataKey));
+      if (filtered.length === 0) return null;
+      return (
+        <ul style={{ display: 'flex', flexWrap: 'wrap', gap: '12px 16px', justifyContent: 'center', margin: 0, padding: 0, listStyle: 'none' }}>
+          {filtered.map((p) => (
+            <li key={p.dataKey} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              <span
+                style={{
+                  display: 'inline-block',
+                  width: 10,
+                  height: 10,
+                  borderRadius: 2,
+                  backgroundColor: p.color,
+                }}
+              />
+              <span style={{ color: 'var(--color-text-secondary)' }}>
+                {assetDisplayNames[p.dataKey] ?? p.dataKey}
+              </span>
+            </li>
+          ))}
+        </ul>
+      );
+    },
+    [visibleAssetKeys, assetDisplayNames],
+  );
+
+  const chartWrapRef = useRef<HTMLDivElement>(null);
+  const [chartLeftOffset, setChartLeftOffset] = useState(0);
+
+  useEffect(() => {
+    const measure = () => {
+      const el = chartWrapRef.current;
+      if (!el) return;
+      const grid = el.querySelector('.recharts-cartesian-grid');
+      if (grid) {
+        const wrapRect = el.getBoundingClientRect();
+        const gridRect = grid.getBoundingClientRect();
+        setChartLeftOffset(gridRect.left - wrapRect.left);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (chartWrapRef.current) observer.observe(chartWrapRef.current);
+    const timer = setTimeout(measure, 300);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, [chartData]);
+
+  if (dailySales.length === 0) {
+    return (
+      <div className="card">
+        <h3 className="sales-evolution-title">Sales over time</h3>
+        <div className="empty-state">
+          <p>No daily sales data. Import daily sales to see evolution.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (series.length === 0 || assetKeys.length === 0) {
+    return (
+      <div className="card">
+        <h3 className="sales-evolution-title">Sales over time</h3>
+        <div className="empty-state">
+          <p>No sales evolution data. Ensure your daily sales have date and asset columns.</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="card sales-evolution-card">
+      <div className="sales-evolution-header">
+        <h3 className="sales-evolution-title">Sales over time (by asset)</h3>
+        <span className="sales-evolution-source">Data source: Daily sales</span>
+      </div>
+      <div className="sales-evolution-chart-wrap" ref={chartWrapRef}>
+        <div
+          className="sales-evolution-range-selector"
+          style={chartLeftOffset > 0 ? { marginLeft: chartLeftOffset, width: `calc(100% - ${chartLeftOffset}px)` } : undefined}
+        >
+          {/* Background: area + line chart showing full-range overview */}
+          <div className="sales-evolution-range-bg">
+            <ResponsiveContainer width="100%" height={64}>
+              <AreaChart
+                data={overviewDataWithMa}
+                margin={{ top: 6, right: 10, left: 0, bottom: 0 }}
+              >
+                <XAxis dataKey="date" hide />
+                <YAxis hide domain={[0, 'auto']} />
+                <defs>
+                  <linearGradient id="overviewFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--color-primary)" stopOpacity={0.25} />
+                    <stop offset="100%" stopColor="var(--color-primary)" stopOpacity={0.04} />
+                  </linearGradient>
+                </defs>
+                <Area
+                  type="monotone"
+                  dataKey="movingAvg"
+                  stroke="var(--color-primary)"
+                  strokeWidth={1.5}
+                  fill="url(#overviewFill)"
+                  dot={false}
+                  isAnimationActive={false}
+                  connectNulls
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+          {/* Month dividers overlay */}
+          <div className="sales-evolution-range-months">
+            {monthDividers.map((d) => (
+              <div
+                key={d.label + d.position}
+                className="sales-evolution-month-divider"
+                style={{ left: `calc(${d.position * 100}% - ${d.position * 10}px)` }}
+              >
+                <span>{d.label}{d.year != null && <><br />{d.year}</>}</span>
+              </div>
+            ))}
+          </div>
+          {/* Foreground: invisible chart with Brush handles for selection */}
+          <div className="sales-evolution-range-fg">
+            <ResponsiveContainer width="100%" height={64}>
+              <BarChart
+                data={overviewDataWithMa}
+                margin={{ top: 0, right: 10, left: 0, bottom: 0 }}
+              >
+                <XAxis dataKey="date" hide />
+                <YAxis hide />
+                {assetKeys.map((dataKey) => (
+                  <Bar
+                    key={dataKey}
+                    dataKey={dataKey}
+                    stackId="1"
+                    fill="transparent"
+                    stroke="none"
+                    isAnimationActive={false}
+                  />
+                ))}
+                <Brush
+                  dataKey="date"
+                  height={64}
+                  stroke="var(--color-border)"
+                  fill="transparent"
+                  tickFormatter={(v) => formatAxisDate(String(v), 'week')}
+                  onChange={handleBrushChange}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+        <ResponsiveContainer width="100%" height={300}>
+          <BarChart
+            data={chartData}
+            margin={{ top: 10, right: 10, left: 0, bottom: 6 }}
+          >
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+            <XAxis
+              dataKey="date"
+              stroke="var(--color-text-tertiary)"
+              tick={(props) => <AxisTickTwoLine {...props} granularity={granularity} chartData={chartData} />}
+              interval={xAxisInterval}
+              tickMargin={10}
+            />
+            <YAxis
+              domain={[0, 'auto']}
+              tickFormatter={(v) => formatCurrency(v, privacyMask)}
+              stroke="var(--color-text-tertiary)"
+              tick={{ fill: 'var(--color-text-secondary)', fontSize: 12 }}
+            />
+            <Tooltip content={renderTooltipContent} />
+            {assetKeys.map((dataKey, i) => (
+              <Bar
+                key={dataKey}
+                dataKey={dataKey}
+                stackId="1"
+                fill={CHART_COLORS[i % CHART_COLORS.length]}
+                radius={[0, 0, 0, 0]}
+              />
+            ))}
+          </BarChart>
+        </ResponsiveContainer>
+        <div style={{ paddingTop: '24px' }}>
+          {renderLegend({ payload: visibleAssetKeys.map((key, i) => {
+            const assetIndex = assetKeys.indexOf(key);
+            return {
+              value: assetDisplayNames[key] ?? key,
+              dataKey: key,
+              color: CHART_COLORS[assetIndex % CHART_COLORS.length],
+            };
+          }) })}
+        </div>
+      </div>
+    </div>
+  );
+}

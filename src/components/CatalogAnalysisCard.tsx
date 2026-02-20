@@ -22,17 +22,23 @@ const PIE_COLORS = [
 interface CatalogAnalysisCardProps {
   dailySales: CSVRow[];
   monthlyReports: MonthlyReportRow[];
+  privacyMask?: boolean;
 }
 
 function formatUSD(n: number): string {
   return `$${Math.round(n).toLocaleString()}`;
 }
 
+function formatCurrency(n: number, mask: boolean): string {
+  return mask ? '**$' : formatUSD(n);
+}
+
 export default function CatalogAnalysisCard({
   dailySales,
   monthlyReports,
+  privacyMask = false,
 }: CatalogAnalysisCardProps) {
-  const [mode, setMode] = useState<CatalogViewMode>('quantity');
+  const [mode, setMode] = useState<CatalogViewMode>('revenue');
   const [weightByAvailability, setWeightByAvailability] = useState(false);
 
   const { assets: leaderboard } = useMemo(
@@ -50,7 +56,7 @@ export default function CatalogAnalysisCard({
     [dailySales, monthlyReports],
   );
 
-  const { sorted, total, valueLabel, getDisplayValue, getPct } = useMemo(() => {
+  const { sorted, valueLabel, getDisplayValue, getPct } = useMemo(() => {
     const periods = (r: (typeof leaderboard)[0]) =>
       Math.max(r.periodsAvailable, 1);
     if (mode === 'quantity') {
@@ -96,7 +102,7 @@ export default function CatalogAnalysisCard({
           total: totalRate,
           valueLabel: 'Revenue (per period)',
           getDisplayValue: (r: (typeof sortedByRate)[0]) =>
-            formatUSD(r.rate),
+            formatCurrency(r.rate, privacyMask),
           getPct: (r: (typeof sortedByRate)[0]) =>
             totalRate > 0 ? (r.rate / totalRate) * 100 : 0,
         };
@@ -107,7 +113,8 @@ export default function CatalogAnalysisCard({
         sorted: sortedByRev,
         total: totalRev,
         valueLabel: 'Revenue',
-        getDisplayValue: (r: (typeof leaderboard)[0]) => formatUSD(r.revenue),
+        getDisplayValue: (r: (typeof leaderboard)[0]) =>
+          formatCurrency(r.revenue, privacyMask),
         getPct: (r: (typeof leaderboard)[0]) =>
           totalRev > 0 ? (r.revenue / totalRev) * 100 : 0,
       };
@@ -119,7 +126,7 @@ export default function CatalogAnalysisCard({
       getDisplayValue: () => '',
       getPct: () => 0,
     };
-  }, [leaderboard, mode, weightByAvailability]);
+  }, [leaderboard, mode, weightByAvailability, privacyMask]);
 
   if (leaderboard.length === 0) {
     return (
@@ -140,17 +147,8 @@ export default function CatalogAnalysisCard({
           <div
             className="chart-view-toggle"
             role="tablist"
-            aria-label="Leaderboard by quantity, revenue, or licence"
+            aria-label="Leaderboard by revenue, quantity, or licence"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'quantity'}
-              className={`chart-view-toggle-btn ${mode === 'quantity' ? 'active' : ''}`}
-              onClick={() => setMode('quantity')}
-            >
-              By quantity
-            </button>
             <button
               type="button"
               role="tab"
@@ -159,6 +157,15 @@ export default function CatalogAnalysisCard({
               onClick={() => setMode('revenue')}
             >
               By Revenue
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'quantity'}
+              className={`chart-view-toggle-btn ${mode === 'quantity' ? 'active' : ''}`}
+              onClick={() => setMode('quantity')}
+            >
+              By quantity
             </button>
             <button
               type="button"
@@ -209,7 +216,7 @@ export default function CatalogAnalysisCard({
                 style={{
                   background: `conic-gradient(${licenceShare
                     .map(
-                      (s, i) =>
+                      (_item, i) =>
                         `${PIE_COLORS[i % PIE_COLORS.length]} ${licenceShare
                           .slice(0, i)
                           .reduce((sum, x) => sum + x.percentage, 0)}% ${licenceShare
@@ -240,7 +247,7 @@ export default function CatalogAnalysisCard({
                       </td>
                       <td>{s.licenceName}</td>
                       <td className="catalog-pie-legend-td-num">{s.quantity.toLocaleString()}</td>
-                      <td className="catalog-pie-legend-td-num">{formatUSD(s.revenue)}</td>
+                      <td className="catalog-pie-legend-td-num">{formatCurrency(s.revenue, privacyMask)}</td>
                       <td className="catalog-pie-legend-td-num">{s.percentage.toFixed(1)}%</td>
                     </tr>
                   ))}
@@ -266,8 +273,8 @@ export default function CatalogAnalysisCard({
                 <tr key={`${row.assetName}-${index}`}>
                   <td>{index + 1}</td>
                   <td>{row.assetName}</td>
-                  <td>{getDisplayValue(row)}</td>
-                  <td>{getPct(row).toFixed(1)}%</td>
+                  <td>{getDisplayValue(row as never)}</td>
+                  <td>{getPct(row as never).toFixed(1)}%</td>
                   <td>
                     {formatAvailabilityDuration(row.firstPeriod, todayPeriod)}
                   </td>
