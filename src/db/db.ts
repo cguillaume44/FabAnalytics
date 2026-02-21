@@ -163,13 +163,14 @@ export async function saveKeyEvent(event: Omit<KeyEvent, 'id'>): Promise<number>
   const id = await db.keyEvents.add({
     ...event,
     enabled: event.enabled ?? true,
+    visibleOnGraph: event.visibleOnGraph !== false,
   } as KeyEvent);
   return id as number;
 }
 
 export async function updateKeyEvent(
   id: number,
-  partial: Partial<Pick<KeyEvent, 'startDate' | 'endDate' | 'name' | 'enabled'>>
+  partial: Partial<Pick<KeyEvent, 'startDate' | 'endDate' | 'name' | 'enabled' | 'visibleOnGraph'>>
 ): Promise<void> {
   await db.keyEvents.update(id, partial);
 }
@@ -202,6 +203,7 @@ export async function importSuggestedKeyEvents(
         endDate: e.endDate,
         name: e.name,
         enabled: true,
+        visibleOnGraph: false,
       });
       added++;
     }

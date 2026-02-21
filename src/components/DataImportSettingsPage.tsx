@@ -1,6 +1,17 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { HiArrowLeft, HiChevronDown, HiViewGrid, HiExternalLink, HiCalendar, HiPencil, HiTrash } from 'react-icons/hi';
+import {
+  HiArrowLeft,
+  HiChevronDown,
+  HiViewGrid,
+  HiExternalLink,
+  HiCalendar,
+  HiPencil,
+  HiTrash,
+  HiChartBar,
+  HiEye,
+  HiEyeOff,
+} from 'react-icons/hi';
 import CSVUploader from './CSVUploader';
 import PasteImporter from './PasteImporter';
 import MonthlyImportGrid from './MonthlyImportGrid';
@@ -58,7 +69,10 @@ export interface DataImportSettingsPageProps {
   importProgress: { current: number; total: number; fileName: string } | null;
   keyEvents: KeyEvent[];
   onAddKeyEvent: (event: Omit<KeyEvent, 'id'>) => void;
-  onUpdateKeyEvent: (id: number, partial: Partial<Pick<KeyEvent, 'startDate' | 'endDate' | 'name' | 'enabled'>>) => void;
+  onUpdateKeyEvent: (
+    id: number,
+    partial: Partial<Pick<KeyEvent, 'startDate' | 'endDate' | 'name' | 'enabled' | 'visibleOnGraph'>>
+  ) => void;
   onDeleteKeyEvent: (id: number) => void;
   onImportSuggestedKeyEvents: () => void;
   onClearKeyEvents: () => void;
@@ -351,8 +365,8 @@ export default function DataImportSettingsPage({
         <h3 className="data-import-settings-section-title">Key events</h3>
         <p className="accordion-source-text" style={{ marginBottom: 'var(--spacing-md)' }}>
           Key events are sitewide sales on Fab that may influence sales numbers. You can add custom events or import
-          suggested ones. Data are stored locally. Enable or disable each event to include or exclude it from analysis
-          later.
+          suggested ones. Data are stored locally. Use the <strong>chart</strong> icon to include or exclude an event
+          from analysis; use the <strong>eye</strong> icon to show or hide it on graphs.
         </p>
 
         <div className="key-events-create">
@@ -479,16 +493,31 @@ export default function DataImportSettingsPage({
                         ) : (
                           <>
                             <div className="key-event-card-header">
-                              <label className="key-events-checkbox key-event-card-checkbox">
-                                <input
-                                  type="checkbox"
-                                  checked={ev.enabled}
-                                  onChange={(e) =>
-                                    ev.id != null && onUpdateKeyEvent(ev.id, { enabled: e.target.checked })
+                              <div className="key-event-card-toggles">
+                                <button
+                                  type="button"
+                                  className={`key-events-icon-btn key-events-icon-btn--toggle ${ev.enabled ? 'key-events-icon-btn--active' : ''}`}
+                                  onClick={() => ev.id != null && onUpdateKeyEvent(ev.id, { enabled: !ev.enabled })}
+                                  title={ev.enabled ? 'Include in analysis (on)' : 'Exclude from analysis (off)'}
+                                >
+                                  <HiChartBar />
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`key-events-icon-btn key-events-icon-btn--toggle ${ev.visibleOnGraph !== false ? 'key-events-icon-btn--active' : ''}`}
+                                  onClick={() =>
+                                    ev.id != null &&
+                                    onUpdateKeyEvent(ev.id, { visibleOnGraph: ev.visibleOnGraph !== false ? false : true })
                                   }
-                                />
-                                <span className="key-events-checkbox-label" />
-                              </label>
+                                  title={
+                                    ev.visibleOnGraph !== false
+                                      ? 'Show on graphs (on)'
+                                      : 'Hide on graphs (off)'
+                                  }
+                                >
+                                  {ev.visibleOnGraph !== false ? <HiEye /> : <HiEyeOff />}
+                                </button>
+                              </div>
                               <span className="key-event-card-name">{ev.name}</span>
                               <div className="key-event-card-buttons">
                                 <button

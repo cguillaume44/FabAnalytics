@@ -1123,9 +1123,24 @@ body {
   margin-bottom: var(--spacing-sm);
 }
 
-.key-event-card-checkbox {
+.key-event-card-toggles {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   flex-shrink: 0;
-  margin-top: 2px;
+}
+
+.key-events-icon-btn--toggle {
+  padding: var(--spacing-xs);
+  color: var(--color-text-tertiary);
+}
+
+.key-events-icon-btn--toggle.key-events-icon-btn--active {
+  color: var(--color-primary);
+}
+
+.key-events-icon-btn--toggle:hover {
+  color: var(--color-primary);
 }
 
 .key-event-card-name {
@@ -1693,6 +1708,38 @@ body {
 .catalog-pie-legend-td-num {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.catalog-sales-view {
+  margin-top: var(--spacing-md);
+}
+
+.catalog-sales-pies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xl);
+  align-items: flex-start;
+}
+
+.catalog-sales-pie-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-md);
+}
+
+.catalog-sales-pie-title {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0;
+}
+
+.catalog-sales-pie-block .catalog-pie-chart.catalog-sales-pie {
+  width: 200px;
+  height: 200px;
+  min-width: 200px;
+  min-height: 200px;
 }
 
 /* KPI Cards */

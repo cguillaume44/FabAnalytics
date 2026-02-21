@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect, useMemo } from 'react';
 import type { MonthlySalesPoint } from '../utils/monthlySales';
+import type { KeyEvent } from '../types/keyEvents';
 
 export type ChartViewMode = 'monthly' | 'yearly';
 
@@ -86,6 +87,7 @@ interface Props {
   viewMode: ChartViewMode;
   onViewModeChange: (mode: ChartViewMode) => void;
   privacyMask?: boolean;
+  keyEvents?: KeyEvent[];
 }
 
 /** One point for rendering (monthly or yearly) */
@@ -98,6 +100,7 @@ interface DisplayPoint {
 
 const CHART_HEIGHT = 260;
 const TOP_PAD = 30;
+const KEY_EVENTS_AXIS_HEIGHT = 24;
 const BOTTOM_PAD = 62;
 const LEFT_PAD = 54;
 const RIGHT_PAD = 16;
@@ -110,10 +113,11 @@ function formatCurrency(n: number, mask: boolean): string {
   return mask ? '**$' : formatUSD(n);
 }
 
-export default function MonthlySalesChart({ data, viewMode, onViewModeChange, privacyMask = false }: Props) {
+export default function MonthlySalesChart({ data, viewMode, onViewModeChange, privacyMask = false, keyEvents = [] }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [hovered, setHovered] = useState<number | null>(null);
+  const [hoveredKeyEvent, setHoveredKeyEvent] = useState<KeyEvent | null>(null);
 
   const yearlyData = useMemo(() => aggregateByYear(data), [data]);
   const hasYearlyView = yearlyData.length > 0;
@@ -136,6 +140,23 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
   }, [viewMode, data, yearlyData]);
 
   const monthlySalesForMovingAvg = viewMode === 'monthly' ? data : [];
+
+  /** Key events to show as vertical markers (monthly view only, visible, with start date in chart range). */
+  const keyEventsWithPosition = useMemo(() => {
+    if (viewMode !== 'monthly' || keyEvents.length === 0) return [];
+    const filtered = keyEvents.filter((e) => e.visibleOnGraph !== false);
+    return filtered
+      .map((event) => {
+        const month = event.startDate.slice(0, 7); // YYYY-MM
+        const index = displayData.findIndex((d) => d.key === month);
+        return index >= 0 ? { event, index } : null;
+      })
+      .filter((x): x is { event: KeyEvent; index: number } => x !== null);
+  }, [viewMode, keyEvents, displayData]);
+
+  const showKeyEventsAxis = viewMode === 'monthly' && keyEventsWithPosition.length > 0;
+  const plotTop = showKeyEventsAxis ? TOP_PAD + KEY_EVENTS_AXIS_HEIGHT : TOP_PAD;
+  const plotH = CHART_HEIGHT - plotTop - BOTTOM_PAD;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -170,7 +191,6 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
   const maxSales = Math.max(...displayData.map((d) => d.sales), 1);
 
   const plotW = width - LEFT_PAD - RIGHT_PAD;
-  const plotH = CHART_HEIGHT - TOP_PAD - BOTTOM_PAD;
   const barSlotW = plotW / displayData.length;
   const barW = barSlotW * (1 - BAR_GAP_RATIO);
 
@@ -229,9 +249,37 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
         role="img"
         aria-label={viewMode === 'monthly' ? 'Monthly sales bar chart' : 'Yearly sales bar chart'}
       >
+        {/* Key events axis: horizontal strip above chart; event name only when hovering a marker */}
+        {showKeyEventsAxis && (
+          <g aria-label="Key events">
+            <rect
+              x={LEFT_PAD}
+              y={0}
+              width={plotW}
+              height={KEY_EVENTS_AXIS_HEIGHT}
+              fill="var(--color-bg-secondary)"
+              pointerEvents="none"
+            />
+            {hoveredKeyEvent ? (
+              <text
+                x={LEFT_PAD + plotW / 2}
+                y={KEY_EVENTS_AXIS_HEIGHT / 2 + 4}
+                textAnchor="middle"
+                fill="var(--color-text-primary)"
+                fontSize={12}
+                fontWeight={600}
+                fontFamily="var(--font-family)"
+                pointerEvents="none"
+              >
+                {hoveredKeyEvent.name}
+              </text>
+            ) : null}
+          </g>
+        )}
+
         {/* Y-axis grid lines and labels */}
         {yTicks.map((tick) => {
-          const y = TOP_PAD + yScale(tick);
+          const y = plotTop + yScale(tick);
           return (
             <g key={tick}>
               <line
@@ -262,7 +310,7 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
             points={movingAverages
               .map((avg, i) => {
                 const x = LEFT_PAD + i * barSlotW + barSlotW / 2;
-                const y = TOP_PAD + yScale(avg);
+                const y = plotTop + yScale(avg);
                 return `${x},${y}`;
               })
               .join(' ')}
@@ -278,7 +326,7 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
         {displayData.map((point, i) => {
           const x = LEFT_PAD + i * barSlotW + (barSlotW - barW) / 2;
           const barH = point.sales > 0 ? Math.max((point.sales / niceMax) * plotH, 2) : 0;
-          const y = TOP_PAD + plotH - barH;
+          const y = plotTop + plotH - barH;
           const isHovered = hovered === i;
 
           return (
@@ -291,7 +339,7 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
               {/* Invisible hit area for hover */}
               <rect
                 x={LEFT_PAD + i * barSlotW}
-                y={TOP_PAD}
+                y={plotTop}
                 width={barSlotW}
                 height={plotH + BOTTOM_PAD}
                 fill="transparent"
@@ -313,9 +361,9 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
               {point.sales === 0 && (
                 <line
                   x1={x}
-                  y1={TOP_PAD + plotH}
+                  y1={plotTop + plotH}
                   x2={x + barW}
-                  y2={TOP_PAD + plotH}
+                  y2={plotTop + plotH}
                   stroke="var(--color-border)"
                   strokeWidth={2}
                   strokeLinecap="round"
@@ -351,7 +399,7 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
               {/* Label below bar: monthly = rotated month + year under Jan; yearly = horizontal year */}
               {(() => {
                 const barCenterX = LEFT_PAD + i * barSlotW + barSlotW / 2;
-                const labelY = TOP_PAD + plotH + BOTTOM_PAD / 2;
+                const labelY = plotTop + plotH + BOTTOM_PAD / 2;
                 if (viewMode === 'yearly') {
                   return (
                     <g transform={`translate(${barCenterX}, ${labelY})`}>
@@ -394,6 +442,40 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
             </g>
           );
         })}
+
+        {/* Key event vertical markers on top of bars so they are hoverable (monthly only) */}
+        {showKeyEventsAxis &&
+          keyEventsWithPosition.map(({ event, index }) => {
+            const markerX = LEFT_PAD + index * barSlotW + barSlotW / 2;
+            const isHovered = hoveredKeyEvent?.id === event.id || hoveredKeyEvent?.name === event.name;
+            return (
+              <g
+                key={event.id ?? event.name + event.startDate}
+                onMouseEnter={() => setHoveredKeyEvent(event)}
+                onMouseLeave={() => setHoveredKeyEvent(null)}
+                style={{ cursor: 'pointer' }}
+              >
+                <line
+                  x1={markerX}
+                  y1={plotTop}
+                  x2={markerX}
+                  y2={plotTop + plotH}
+                  stroke="var(--color-secondary)"
+                  strokeWidth={isHovered ? 2.5 : 1.5}
+                  strokeDasharray="4 3"
+                  opacity={isHovered ? 1 : 0.7}
+                />
+                <rect
+                  x={markerX - 8}
+                  y={plotTop}
+                  width={16}
+                  height={plotH}
+                  fill="transparent"
+                  aria-label={`Key event: ${event.name}`}
+                />
+              </g>
+            );
+          })}
       </svg>
     </div>
   );

@@ -1,4 +1,5 @@
 import type { CSVRow, MonthlyReportRow } from '../types/csv';
+import type { KeyEvent } from '../types/keyEvents';
 
 export interface CatalogAsset {
   assetName: string;
@@ -337,4 +338,91 @@ export function getLicenceShare(
       percentage: (quantity / totalQty) * 100,
     }))
     .sort((a, b) => b.quantity - a.quantity);
+}
+
+export interface SalesByKeyEventResult {
+  duringKeyEvent: { quantity: number; revenue: number };
+  outsideKeyEvent: { quantity: number; revenue: number };
+}
+
+/**
+ * Returns true if the given YYYY-MM period overlaps any of the key event date ranges [start, end] (inclusive).
+ * Key events must have endDate defined.
+ */
+function isPeriodDuringKeyEvent(
+  period: string,
+  keyEventRanges: { start: number; end: number }[],
+): boolean {
+  if (!/^\d{4}-\d{2}$/.test(period)) return false;
+  const [y, m] = period.split('-').map(Number);
+  const monthStart = new Date(y!, m! - 1, 1).getTime();
+  const monthEnd = new Date(y!, m!, 0).getTime();
+  return keyEventRanges.some(
+    (r) => r.start <= monthEnd && r.end >= monthStart,
+  );
+}
+
+/**
+ * Splits sales into "during an enabled key event" vs "outside" by volume and revenue.
+ * Only considers enabled key events that have an end date (start/end inclusive).
+ * Uses only daily sales (CSV): monthly reports are ignored because they have no daily
+ * dates and cannot be reliably matched to key event date ranges.
+ */
+export function getSalesByKeyEvent(
+  dailySales: CSVRow[],
+  _monthlyReports: MonthlyReportRow[],
+  keyEvents: KeyEvent[],
+): SalesByKeyEventResult {
+  const ranges = keyEvents
+    .filter((e) => e.enabled && e.endDate != null && e.endDate.trim() !== '')
+    .map((e) => {
+      const start = new Date(e.startDate).getTime();
+      const end = new Date(e.endDate!).getTime();
+      return { start, end };
+    })
+    .filter((r) => !Number.isNaN(r.start) && !Number.isNaN(r.end));
+
+  const result: SalesByKeyEventResult = {
+    duringKeyEvent: { quantity: 0, revenue: 0 },
+    outsideKeyEvent: { quantity: 0, revenue: 0 },
+  };
+
+  if (ranges.length === 0) {
+    return result;
+  }
+
+  let assetCol: string | null = null;
+  let qtyCol: string | null = null;
+  let revCol: string | null = null;
+  let periodCol: string | null = null;
+  if (dailySales.length > 0 && dailySales[0]) {
+    assetCol = findColumn(dailySales[0], ASSET_NAME_KEYS);
+    qtyCol = findColumn(dailySales[0], QUANTITY_KEYS);
+    revCol = findColumn(dailySales[0], REVENUE_KEYS);
+    periodCol =
+      findColumn(dailySales[0], PERIOD_KEYS) ??
+      findPeriodColumnFallback(dailySales[0]);
+  }
+
+  for (const row of dailySales) {
+    if (assetCol && !(row[assetCol] ?? '').trim()) continue;
+    const qty = qtyCol ? parseNum(row[qtyCol ?? ''] ?? '') : 0;
+    const rev = revCol ? parseNum(row[revCol ?? ''] ?? '') : 0;
+    const period =
+      periodCol && row[periodCol] ? parsePeriod(row[periodCol] ?? '') : null;
+    if (period == null) {
+      result.outsideKeyEvent.quantity += qty;
+      result.outsideKeyEvent.revenue += rev;
+      continue;
+    }
+    if (isPeriodDuringKeyEvent(period, ranges)) {
+      result.duringKeyEvent.quantity += qty;
+      result.duringKeyEvent.revenue += rev;
+    } else {
+      result.outsideKeyEvent.quantity += qty;
+      result.outsideKeyEvent.revenue += rev;
+    }
+  }
+
+  return result;
 }

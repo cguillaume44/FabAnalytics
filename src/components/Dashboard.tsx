@@ -5,12 +5,14 @@ import CatalogAnalysisCard from './CatalogAnalysisCard';
 import SalesEvolutionCard from './SalesEvolutionCard';
 import type { MonthlySalesPoint } from '../utils/monthlySales';
 import type { CSVRow, MonthlyReportRow } from '../types/csv';
+import type { KeyEvent } from '../types/keyEvents';
 
 interface DashboardProps {
   monthlySalesData: MonthlySalesPoint[];
   hasData: boolean;
   dailySales: CSVRow[];
   monthlyReports: MonthlyReportRow[];
+  keyEvents?: KeyEvent[];
 }
 
 const PRIVACY_MASK_LABEL = 'Hide $ amounts';
@@ -20,6 +22,7 @@ export default function Dashboard({
   hasData,
   dailySales,
   monthlyReports,
+  keyEvents = [],
 }: DashboardProps) {
   const [viewMode, setViewMode] = useState<ChartViewMode>('monthly');
   const [privacyMask, setPrivacyMask] = useState(false);
@@ -46,6 +49,7 @@ export default function Dashboard({
           viewMode={viewMode}
           onViewModeChange={setViewMode}
           privacyMask={privacyMask}
+          keyEvents={keyEvents}
         />
         <KPICards data={monthlySalesData} viewMode={viewMode} privacyMask={privacyMask} />
       </div>
@@ -53,6 +57,7 @@ export default function Dashboard({
       <CatalogAnalysisCard
         dailySales={dailySales}
         monthlyReports={monthlyReports}
+        keyEvents={keyEvents}
         privacyMask={privacyMask}
       />
     </>

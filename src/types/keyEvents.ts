@@ -4,7 +4,10 @@ export interface KeyEvent {
   startDate: string; // YYYY-MM-DD
   endDate?: string; // YYYY-MM-DD; absent = single-date event
   name: string;
+  /** Include in analysis (e.g. when computing impact). */
   enabled: boolean;
+  /** Show this event on charts/graphs. Default true when undefined. */
+  visibleOnGraph?: boolean;
 }
 
 /** Parsed row from suggested key events CSV (before DB insert). */

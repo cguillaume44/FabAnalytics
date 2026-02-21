@@ -229,7 +229,7 @@ export default function App() {
 
   const handleUpdateKeyEvent = async (
     id: number,
-    partial: Partial<Pick<KeyEvent, 'startDate' | 'endDate' | 'name' | 'enabled'>>
+    partial: Partial<Pick<KeyEvent, 'startDate' | 'endDate' | 'name' | 'enabled' | 'visibleOnGraph'>>
   ) => {
     try {
       await updateKeyEvent(id, partial);
@@ -337,6 +337,7 @@ export default function App() {
               hasData={hasData}
               dailySales={dailySales}
               monthlyReports={monthlyReports}
+              keyEvents={keyEvents}
             />
           }
         />

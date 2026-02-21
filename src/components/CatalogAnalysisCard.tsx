@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import {
   getCatalogLeaderboard,
   getLicenceShare,
+  getSalesByKeyEvent,
   formatAvailabilityDuration,
 } from '../utils/catalogAnalysis';
 import type { CSVRow, MonthlyReportRow } from '../types/csv';
+import type { KeyEvent } from '../types/keyEvents';
 
-export type CatalogViewMode = 'quantity' | 'revenue' | 'licence';
+export type CatalogViewMode = 'quantity' | 'revenue' | 'licence' | 'sales';
 
 const PIE_COLORS = [
   'var(--color-primary)',
@@ -22,6 +24,7 @@ const PIE_COLORS = [
 interface CatalogAnalysisCardProps {
   dailySales: CSVRow[];
   monthlyReports: MonthlyReportRow[];
+  keyEvents?: KeyEvent[];
   privacyMask?: boolean;
 }
 
@@ -36,6 +39,7 @@ function formatCurrency(n: number, mask: boolean): string {
 export default function CatalogAnalysisCard({
   dailySales,
   monthlyReports,
+  keyEvents = [],
   privacyMask = false,
 }: CatalogAnalysisCardProps) {
   const [mode, setMode] = useState<CatalogViewMode>('revenue');
@@ -54,6 +58,19 @@ export default function CatalogAnalysisCard({
   const licenceShare = useMemo(
     () => getLicenceShare(dailySales, monthlyReports),
     [dailySales, monthlyReports],
+  );
+
+  const salesByKeyEvent = useMemo(
+    () => getSalesByKeyEvent(dailySales, monthlyReports, keyEvents),
+    [dailySales, monthlyReports, keyEvents],
+  );
+
+  const hasKeyEventsWithEndDate = useMemo(
+    () =>
+      keyEvents.some(
+        (e) => e.enabled && e.endDate != null && e.endDate.trim() !== '',
+      ),
+    [keyEvents],
   );
 
   const { sorted, valueLabel, getDisplayValue, getPct } = useMemo(() => {
@@ -147,7 +164,7 @@ export default function CatalogAnalysisCard({
           <div
             className="chart-view-toggle"
             role="tablist"
-            aria-label="Leaderboard by revenue, quantity, or licence"
+            aria-label="Leaderboard by revenue, quantity, licence, or sales"
           >
             <button
               type="button"
@@ -176,6 +193,15 @@ export default function CatalogAnalysisCard({
             >
               By licence
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'sales'}
+              className={`chart-view-toggle-btn ${mode === 'sales' ? 'active' : ''}`}
+              onClick={() => setMode('sales')}
+            >
+              By sales
+            </button>
           </div>
           {(mode === 'quantity' || mode === 'revenue') && (
             <label className="catalog-weight-checkbox">
@@ -197,8 +223,11 @@ export default function CatalogAnalysisCard({
           )}
         </div>
         <span className="monthly-sales-chart-source">
-          Data: Daily sales (listing title, net units, net sales); Monthly report (Product title,
-          net units sold, Earned revenue)
+          {mode === 'sales'
+            ? 'Data: Daily sales only (listing title, net units, net sales); matched to enabled key events with start/end date.'
+            : mode === 'licence'
+              ? 'Data: Daily sales (license); Monthly report (license, net units sold, Earned revenue).'
+              : 'Data: Daily sales (listing title, net units, net sales); Monthly report (Product title, net units sold, Earned revenue)'}
         </span>
       </div>
       {mode === 'licence' ? (
@@ -255,6 +284,112 @@ export default function CatalogAnalysisCard({
               </table>
             </>
           )}
+        </div>
+      ) : mode === 'sales' ? (
+        <div className="catalog-sales-view">
+          {!hasKeyEventsWithEndDate ? (
+            <div className="empty-state">
+              <p>
+                Add enabled key events with an end date (Data import settings → Key events) to see
+                sales during key events.
+              </p>
+            </div>
+          ) : (() => {
+            const totalQty =
+              salesByKeyEvent.duringKeyEvent.quantity + salesByKeyEvent.outsideKeyEvent.quantity;
+            const totalRev =
+              salesByKeyEvent.duringKeyEvent.revenue + salesByKeyEvent.outsideKeyEvent.revenue;
+            const volumeDuringPct = totalQty > 0 ? (salesByKeyEvent.duringKeyEvent.quantity / totalQty) * 100 : 0;
+            const volumeOutsidePct = totalQty > 0 ? (salesByKeyEvent.outsideKeyEvent.quantity / totalQty) * 100 : 0;
+            const revenueDuringPct = totalRev > 0 ? (salesByKeyEvent.duringKeyEvent.revenue / totalRev) * 100 : 0;
+            const revenueOutsidePct = totalRev > 0 ? (salesByKeyEvent.outsideKeyEvent.revenue / totalRev) * 100 : 0;
+            return totalQty === 0 && totalRev === 0 ? (
+              <div className="empty-state">
+                <p>No sales data to split by key events.</p>
+              </div>
+            ) : (
+              <>
+                <div className="catalog-sales-pies">
+                  <div className="catalog-sales-pie-block">
+                    <h4 className="catalog-sales-pie-title">By volume</h4>
+                    <div
+                      className="catalog-pie-chart catalog-sales-pie"
+                      role="img"
+                      aria-label="Sales by volume: during key event vs outside"
+                      style={{
+                        background:
+                          totalQty === 0
+                            ? 'var(--color-surface-elevated)'
+                            : `conic-gradient(${PIE_COLORS[0]} 0% ${volumeDuringPct}%, ${PIE_COLORS[1]} ${volumeDuringPct}% 100%)`,
+                      }}
+                    />
+                    <table className="catalog-pie-legend-table" aria-label="Volume breakdown">
+                      <tbody>
+                        <tr>
+                          <td className="catalog-pie-legend-td-swatch">
+                            <span className="catalog-pie-legend-swatch" style={{ backgroundColor: PIE_COLORS[0] }} />
+                          </td>
+                          <td>During key event</td>
+                          <td className="catalog-pie-legend-td-num">
+                            {salesByKeyEvent.duringKeyEvent.quantity.toLocaleString()}
+                          </td>
+                          <td className="catalog-pie-legend-td-num">{volumeDuringPct.toFixed(1)}%</td>
+                        </tr>
+                        <tr>
+                          <td className="catalog-pie-legend-td-swatch">
+                            <span className="catalog-pie-legend-swatch" style={{ backgroundColor: PIE_COLORS[1] }} />
+                          </td>
+                          <td>Outside key event</td>
+                          <td className="catalog-pie-legend-td-num">
+                            {salesByKeyEvent.outsideKeyEvent.quantity.toLocaleString()}
+                          </td>
+                          <td className="catalog-pie-legend-td-num">{volumeOutsidePct.toFixed(1)}%</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="catalog-sales-pie-block">
+                    <h4 className="catalog-sales-pie-title">By revenue</h4>
+                    <div
+                      className="catalog-pie-chart catalog-sales-pie"
+                      role="img"
+                      aria-label="Sales by revenue: during key event vs outside"
+                      style={{
+                        background:
+                          totalRev === 0
+                            ? 'var(--color-surface-elevated)'
+                            : `conic-gradient(${PIE_COLORS[0]} 0% ${revenueDuringPct}%, ${PIE_COLORS[1]} ${revenueDuringPct}% 100%)`,
+                      }}
+                    />
+                    <table className="catalog-pie-legend-table" aria-label="Revenue breakdown">
+                      <tbody>
+                        <tr>
+                          <td className="catalog-pie-legend-td-swatch">
+                            <span className="catalog-pie-legend-swatch" style={{ backgroundColor: PIE_COLORS[0] }} />
+                          </td>
+                          <td>During key event</td>
+                          <td className="catalog-pie-legend-td-num">
+                            {formatCurrency(salesByKeyEvent.duringKeyEvent.revenue, privacyMask)}
+                          </td>
+                          <td className="catalog-pie-legend-td-num">{revenueDuringPct.toFixed(1)}%</td>
+                        </tr>
+                        <tr>
+                          <td className="catalog-pie-legend-td-swatch">
+                            <span className="catalog-pie-legend-swatch" style={{ backgroundColor: PIE_COLORS[1] }} />
+                          </td>
+                          <td>Outside key event</td>
+                          <td className="catalog-pie-legend-td-num">
+                            {formatCurrency(salesByKeyEvent.outsideKeyEvent.revenue, privacyMask)}
+                          </td>
+                          <td className="catalog-pie-legend-td-num">{revenueOutsidePct.toFixed(1)}%</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            );
+          })()}
         </div>
       ) : (
         <div className="table-wrapper">
