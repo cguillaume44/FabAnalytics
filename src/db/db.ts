@@ -1,10 +1,12 @@
 import Dexie, { type Table } from 'dexie';
 import type { DailySaleRow, MonthlyReportRow, PayoutReportRow, CSVRow } from '../types/csv';
+import type { KeyEvent } from '../types/keyEvents';
 
 class FabAnalyticsDB extends Dexie {
   dailySales!: Table<DailySaleRow>;
   monthlyReports!: Table<MonthlyReportRow>;
   payoutReports!: Table<PayoutReportRow>;
+  keyEvents!: Table<KeyEvent>;
 
   constructor() {
     super('FabAnalyticsDB');
@@ -26,6 +28,10 @@ class FabAnalyticsDB extends Dexie {
       dailySales: '++id',
       monthlyReports: '++id, period, productTitle',
       payoutReports: '++id, period',
+    });
+
+    this.version(4).stores({
+      keyEvents: '++id, startDate, enabled',
     });
   }
 }
@@ -139,4 +145,67 @@ export async function clearAllData(): Promise<void> {
   await db.dailySales.clear();
   await db.monthlyReports.clear();
   await db.payoutReports.clear();
+  await db.keyEvents.clear();
+}
+
+// --------------- Key Events ---------------
+
+function keyEventUniquenessKey(e: { startDate: string; name: string }): string {
+  return `${e.startDate}\t${e.name}`;
+}
+
+export async function getKeyEvents(): Promise<KeyEvent[]> {
+  const list = await db.keyEvents.orderBy('startDate').toArray();
+  return list;
+}
+
+export async function saveKeyEvent(event: Omit<KeyEvent, 'id'>): Promise<number> {
+  const id = await db.keyEvents.add({
+    ...event,
+    enabled: event.enabled ?? true,
+  } as KeyEvent);
+  return id as number;
+}
+
+export async function updateKeyEvent(
+  id: number,
+  partial: Partial<Pick<KeyEvent, 'startDate' | 'endDate' | 'name' | 'enabled'>>
+): Promise<void> {
+  await db.keyEvents.update(id, partial);
+}
+
+export async function deleteKeyEvent(id: number): Promise<void> {
+  await db.keyEvents.delete(id);
+}
+
+export async function clearKeyEvents(): Promise<void> {
+  await db.keyEvents.clear();
+}
+
+export async function importSuggestedKeyEvents(
+  events: Array<{ startDate: string; endDate?: string; name: string }>
+): Promise<{ added: number; skipped: number }> {
+  const existing = await db.keyEvents.toArray();
+  const existingKeys = new Set(existing.map((e) => keyEventUniquenessKey({ startDate: e.startDate, name: e.name })));
+  const batchKeys = new Set<string>();
+  let added = 0;
+  let skipped = 0;
+
+  for (const e of events) {
+    const key = keyEventUniquenessKey({ startDate: e.startDate, name: e.name });
+    if (existingKeys.has(key) || batchKeys.has(key)) {
+      skipped++;
+    } else {
+      batchKeys.add(key);
+      await db.keyEvents.add({
+        startDate: e.startDate,
+        endDate: e.endDate,
+        name: e.name,
+        enabled: true,
+      });
+      added++;
+    }
+  }
+
+  return { added, skipped };
 }

@@ -1,9 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Link, Navigate } from 'react-router-dom';
 import { HiRefresh, HiUpload } from 'react-icons/hi';
-import ImportModal from './components/ImportModal';
 import Dashboard from './components/Dashboard';
-import RawDataPage from './components/RawDataPage';
+import DataImportSettingsPage from './components/DataImportSettingsPage';
 import { computeMonthlySales } from './utils/monthlySales';
 import {
   initDB,
@@ -16,10 +15,18 @@ import {
   clearDailySales,
   clearMonthlyReports,
   clearPayoutReports,
+  getKeyEvents,
+  saveKeyEvent,
+  updateKeyEvent,
+  deleteKeyEvent,
+  clearKeyEvents,
+  importSuggestedKeyEvents,
 } from './db/db';
+import { fetchAndParseSuggestedKeyEvents } from './utils/suggestedKeyEventsParser';
 import { monthlyRowsToDisplay, payoutRowsToDisplay } from './utils/displayHelpers';
 import { getCsvDateRange, getPeriodRange } from './utils/sourceStats';
 import type { CSVRow, MonthlyReportRow, PayoutReportRow } from './types/csv';
+import type { KeyEvent } from './types/keyEvents';
 import type { ImportResult, SourceStats } from './types/import';
 import './styles/global.css';
 
@@ -27,6 +34,7 @@ export default function App() {
   const [dailySales, setDailySales] = useState<CSVRow[]>([]);
   const [monthlyReports, setMonthlyReports] = useState<MonthlyReportRow[]>([]);
   const [payoutReports, setPayoutReports] = useState<PayoutReportRow[]>([]);
+  const [keyEvents, setKeyEvents] = useState<KeyEvent[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,13 +42,13 @@ export default function App() {
     csv: null,
     monthly: null,
     payout: null,
+    keyEvents: null,
   });
   const [importProgress, setImportProgress] = useState<{
     current: number;
     total: number;
     fileName: string;
   } | null>(null);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   const hasData = dailySales.length > 0 || monthlyReports.length > 0 || payoutReports.length > 0;
 
@@ -91,14 +99,16 @@ export default function App() {
   }, []);
 
   const refreshData = async () => {
-    const [ds, mr, pr] = await Promise.all([
+    const [ds, mr, pr, ke] = await Promise.all([
       getDailySales(),
       getMonthlyReports(),
       getPayoutReports(),
+      getKeyEvents(),
     ]);
     setDailySales(ds);
     setMonthlyReports(mr);
     setPayoutReports(pr);
+    setKeyEvents(ke);
   };
 
   const handleImportProgress = (current: number, total: number, fileName: string) => {
@@ -208,6 +218,69 @@ export default function App() {
     }
   };
 
+  const handleAddKeyEvent = async (event: Omit<KeyEvent, 'id'>) => {
+    try {
+      await saveKeyEvent(event);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add key event');
+    }
+  };
+
+  const handleUpdateKeyEvent = async (
+    id: number,
+    partial: Partial<Pick<KeyEvent, 'startDate' | 'endDate' | 'name' | 'enabled'>>
+  ) => {
+    try {
+      await updateKeyEvent(id, partial);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update key event');
+    }
+  };
+
+  const handleDeleteKeyEvent = async (id: number) => {
+    try {
+      await deleteKeyEvent(id);
+      await refreshData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete key event');
+    }
+  };
+
+  const handleImportSuggestedKeyEvents = async () => {
+    try {
+      setImportResult((r) => ({ ...r, keyEvents: null }));
+      const parsed = await fetchAndParseSuggestedKeyEvents();
+      const result = await importSuggestedKeyEvents(parsed);
+      await refreshData();
+      const msg =
+        result.skipped > 0
+          ? `Added ${result.added} key events. ${result.skipped} already present, skipped.`
+          : `Added ${result.added} key events.`;
+      setImportResult((r) => ({ ...r, keyEvents: msg }));
+    } catch (err) {
+      setImportResult((r) => ({
+        ...r,
+        keyEvents: err instanceof Error ? err.message : 'Failed to import suggested key events',
+      }));
+    }
+  };
+
+  const handleClearKeyEvents = async () => {
+    if (!confirm('Clear all key events? This cannot be undone.')) return;
+    try {
+      setIsLoading(true);
+      await clearKeyEvents();
+      await refreshData();
+      setImportResult((r) => ({ ...r, keyEvents: null }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to clear key events');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   if (isLoading && !hasData) {
     return (
       <div className="app">
@@ -249,38 +322,11 @@ export default function App() {
       )}
 
       <div style={{ textAlign: 'center', marginBottom: 'var(--spacing-lg)' }}>
-        <button
-          className="import-open-btn"
-          onClick={() => setIsImportModalOpen(true)}
-          disabled={isLoading}
-        >
+        <Link to="/data-import-settings" className="import-open-btn" style={{ textDecoration: 'none' }}>
           <HiUpload style={{ marginRight: 'var(--spacing-xs)' }} />
-          Import
-        </button>
-        {importProgress && (
-          <div className="import-progress-info" style={{ marginTop: 'var(--spacing-md)' }}>
-            Processing {importProgress.current} of {importProgress.total} files...
-          </div>
-        )}
+          Data Import &amp; Settings
+        </Link>
       </div>
-
-      <ImportModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        onCsvImport={handleCsvImport}
-        onMonthlyImport={handleMonthlyImport}
-        onPayoutImport={handlePayoutImport}
-        onProgress={handleImportProgress}
-        importedMonthlyPeriods={importedMonthlyPeriods}
-        importResult={importResult}
-        onClearCsv={handleClearCsv}
-        onClearMonthly={handleClearMonthly}
-        onClearPayout={handleClearPayout}
-        csvStats={csvStats}
-        monthlyStats={monthlyStats}
-        payoutStats={payoutStats}
-        hasData={hasData}
-      />
 
       <Routes>
         <Route
@@ -294,13 +340,33 @@ export default function App() {
             />
           }
         />
+        <Route path="/raw-data" element={<Navigate to="/data-import-settings" replace />} />
         <Route
-          path="/raw-data"
+          path="/data-import-settings"
           element={
-            <RawDataPage
+            <DataImportSettingsPage
+              onCsvImport={handleCsvImport}
+              onMonthlyImport={handleMonthlyImport}
+              onPayoutImport={handlePayoutImport}
+              onProgress={handleImportProgress}
+              importedMonthlyPeriods={importedMonthlyPeriods}
+              importResult={importResult}
+              onClearCsv={handleClearCsv}
+              onClearMonthly={handleClearMonthly}
+              onClearPayout={handleClearPayout}
+              csvStats={csvStats}
+              monthlyStats={monthlyStats}
+              payoutStats={payoutStats}
               dailySales={dailySales}
               monthlyDisplay={monthlyDisplay}
               payoutDisplay={payoutDisplay}
+              importProgress={importProgress}
+              keyEvents={keyEvents}
+              onAddKeyEvent={handleAddKeyEvent}
+              onUpdateKeyEvent={handleUpdateKeyEvent}
+              onDeleteKeyEvent={handleDeleteKeyEvent}
+              onImportSuggestedKeyEvents={handleImportSuggestedKeyEvents}
+              onClearKeyEvents={handleClearKeyEvents}
             />
           }
         />

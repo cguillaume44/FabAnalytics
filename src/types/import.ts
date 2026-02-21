@@ -11,4 +11,5 @@ export type ImportResult = {
   csv: string | null;
   monthly: string | null;
   payout: string | null;
+  keyEvents: string | null;
 };
