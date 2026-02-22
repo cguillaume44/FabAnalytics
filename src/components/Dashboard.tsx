@@ -13,9 +13,8 @@ interface DashboardProps {
   dailySales: CSVRow[];
   monthlyReports: MonthlyReportRow[];
   keyEvents?: KeyEvent[];
+  privacyMask?: boolean;
 }
-
-const PRIVACY_MASK_LABEL = 'Hide $ amounts';
 
 export default function Dashboard({
   monthlySalesData,
@@ -23,26 +22,12 @@ export default function Dashboard({
   dailySales,
   monthlyReports,
   keyEvents = [],
+  privacyMask = false,
 }: DashboardProps) {
   const [viewMode, setViewMode] = useState<ChartViewMode>('monthly');
-  const [privacyMask, setPrivacyMask] = useState(false);
 
   return (
     <>
-      <div className="privacy-toggle-row" role="group" aria-label="Privacy">
-        <label className="privacy-toggle-label">
-          <input
-            type="checkbox"
-            checked={privacyMask}
-            onChange={(e) => setPrivacyMask(e.target.checked)}
-            aria-describedby="privacy-toggle-desc"
-          />
-          <span>{PRIVACY_MASK_LABEL}</span>
-        </label>
-        <span id="privacy-toggle-desc" className="privacy-toggle-desc">
-          Replaces $ amounts with **$ in KPIs and chart axes. Quantities and % are unchanged.
-        </span>
-      </div>
       <div className="card">
         <MonthlySalesChart
           data={monthlySalesData}

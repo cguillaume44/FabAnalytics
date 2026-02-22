@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Routes, Route, Link, Navigate } from 'react-router-dom';
-import { HiRefresh, HiUpload } from 'react-icons/hi';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { HiRefresh } from 'react-icons/hi';
+import Navbar from './components/Navbar';
+import Footer from './components/Footer';
 import Dashboard from './components/Dashboard';
 import DataImportSettingsPage from './components/DataImportSettingsPage';
 import { computeMonthlySales } from './utils/monthlySales';
@@ -49,6 +51,7 @@ export default function App() {
     total: number;
     fileName: string;
   } | null>(null);
+  const [privacyMask, setPrivacyMask] = useState(false);
 
   const hasData = dailySales.length > 0 || monthlyReports.length > 0 || payoutReports.length > 0;
 
@@ -284,51 +287,37 @@ export default function App() {
   if (isLoading && !hasData) {
     return (
       <div className="app">
-        <div className="loading-message">
-          <HiRefresh
-            style={{
-              fontSize: '2rem',
-              marginBottom: 'var(--spacing-md)',
-              color: 'var(--color-primary)',
-              animation: 'spin 1s linear infinite',
-            }}
-          />
-          <div>Loading your data...</div>
-        </div>
+        <Navbar privacyMask={privacyMask} onPrivacyMaskChange={setPrivacyMask} />
+        <main className="app-main">
+          <div className="loading-message">
+            <HiRefresh
+              style={{
+                fontSize: '2rem',
+                marginBottom: 'var(--spacing-md)',
+                color: 'var(--color-primary)',
+                animation: 'spin 1s linear infinite',
+              }}
+            />
+            <div>Loading your data...</div>
+          </div>
+        </main>
+        <Footer />
       </div>
     );
   }
 
   return (
     <div className="app">
-      <header className="app-header">
-        <h1>Fab Analytics</h1>
-        <p
-          style={{
-            color: 'var(--color-text-secondary)',
-            fontSize: 'var(--font-size-base)',
-            marginTop: 'var(--spacing-sm)',
-            fontWeight: 400,
-          }}
-        >
-          Sales Data Analytics Dashboard
-        </p>
-      </header>
+      <Navbar privacyMask={privacyMask} onPrivacyMaskChange={setPrivacyMask} />
 
-      {error && (
-        <div className="error-message" style={{ marginBottom: 'var(--spacing-lg)' }}>
-          {error}
-        </div>
-      )}
+      <main className="app-main">
+        {error && (
+          <div className="error-message" style={{ marginBottom: 'var(--spacing-lg)' }}>
+            {error}
+          </div>
+        )}
 
-      <div style={{ textAlign: 'center', marginBottom: 'var(--spacing-lg)' }}>
-        <Link to="/data-import-settings" className="import-open-btn" style={{ textDecoration: 'none' }}>
-          <HiUpload style={{ marginRight: 'var(--spacing-xs)' }} />
-          Data Import &amp; Settings
-        </Link>
-      </div>
-
-      <Routes>
+        <Routes>
         <Route
           path="/"
           element={
@@ -338,6 +327,7 @@ export default function App() {
               dailySales={dailySales}
               monthlyReports={monthlyReports}
               keyEvents={keyEvents}
+              privacyMask={privacyMask}
             />
           }
         />
@@ -372,6 +362,9 @@ export default function App() {
           }
         />
       </Routes>
+      </main>
+
+      <Footer />
     </div>
   );
 }
