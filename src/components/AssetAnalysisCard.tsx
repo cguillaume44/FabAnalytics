@@ -74,8 +74,12 @@ export default function AssetAnalysisCard({
     [dailySales, monthlyReports],
   );
 
+  /** Exclude free assets (sale price 0) from price analysis dropdown. */
   const sortedAssets = useMemo(
-    () => [...assets].sort((a, b) => a.assetName.localeCompare(b.assetName)),
+    () =>
+      [...assets]
+        .filter((a) => a.revenue > 0)
+        .sort((a, b) => a.assetName.localeCompare(b.assetName)),
     [assets],
   );
 
@@ -223,13 +227,41 @@ export default function AssetAnalysisCard({
       {tab === 'volume-price' && (
         <>
           {!hasVolumePriceData ? (
-            <div className="empty-state">
-              <p>
-                {dailySeries.length === 0
-                  ? 'No volume/price data for this asset. Import daily sales with date and asset columns.'
-                  : `No sales for ${priceLineMode === 'personal' ? 'Personal' : 'Professional'} in the selected data.`}
-              </p>
-            </div>
+            <>
+              {dailySeries.length > 0 && (
+                <div
+                  className="chart-view-toggle asset-analysis-price-toggle"
+                  role="tablist"
+                  aria-label="Volume and price by licence"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={priceLineMode === 'personal'}
+                    className={`chart-view-toggle-btn ${priceLineMode === 'personal' ? 'active' : ''}`}
+                    onClick={() => setPriceLineMode('personal')}
+                  >
+                    Personal
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={priceLineMode === 'professional'}
+                    className={`chart-view-toggle-btn ${priceLineMode === 'professional' ? 'active' : ''}`}
+                    onClick={() => setPriceLineMode('professional')}
+                  >
+                    Professional
+                  </button>
+                </div>
+              )}
+              <div className="empty-state">
+                <p>
+                  {dailySeries.length === 0
+                    ? 'No volume/price data for this asset. Import daily sales with date and asset columns.'
+                    : `No sales for ${priceLineMode === 'personal' ? 'Personal' : 'Professional'} in the selected data.`}
+                </p>
+              </div>
+            </>
           ) : (
             <div className="asset-analysis-chart-wrap">
               <div

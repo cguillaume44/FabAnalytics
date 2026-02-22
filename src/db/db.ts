@@ -239,7 +239,7 @@ export async function importSuggestedKeyEvents(
         endDate: e.endDate,
         name: e.name,
         enabled: true,
-        visibleOnGraph: false,
+        visibleOnGraph: true,
       });
       added++;
     }

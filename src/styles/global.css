@@ -2117,30 +2117,51 @@ body {
 
 .catalog-sales-pies {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-xl);
-  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: var(--spacing-lg);
+  align-items: stretch;
+  overflow-x: auto;
+}
+
+@media (max-width: 900px) {
+  .catalog-sales-pies {
+    flex-wrap: wrap;
+  }
 }
 
 .catalog-sales-pie-block {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--spacing-md);
+  align-items: center;
+  gap: var(--spacing-sm);
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .catalog-sales-pie-title {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text-primary);
   margin: 0;
+  flex-shrink: 0;
 }
 
 .catalog-sales-pie-block .catalog-pie-chart.catalog-sales-pie {
-  width: 200px;
-  height: 200px;
-  min-width: 200px;
-  min-height: 200px;
+  width: 90px;
+  height: 90px;
+  min-width: 90px;
+  min-height: 90px;
+  flex-shrink: 0;
+}
+
+.catalog-sales-pie-block .catalog-pie-legend-table {
+  font-size: var(--font-size-xs);
+  max-width: 100%;
+}
+
+.catalog-sales-pie-block .catalog-pie-legend-table tbody td,
+.catalog-sales-pie-block .catalog-pie-legend-table thead th {
+  padding: var(--spacing-xs) var(--spacing-sm);
 }
 
 /* KPI Cards */

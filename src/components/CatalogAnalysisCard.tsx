@@ -3,6 +3,7 @@ import {
   getCatalogLeaderboard,
   getLicenceShare,
   getSalesByKeyEvent,
+  getTimeRepartitionByKeyEvent,
   formatAvailabilityDuration,
 } from '../utils/catalogAnalysis';
 import type { CSVRow, MonthlyReportRow } from '../types/csv';
@@ -63,6 +64,11 @@ export default function CatalogAnalysisCard({
   const salesByKeyEvent = useMemo(
     () => getSalesByKeyEvent(dailySales, monthlyReports, keyEvents),
     [dailySales, monthlyReports, keyEvents],
+  );
+
+  const timeRepartition = useMemo(
+    () => getTimeRepartitionByKeyEvent(dailySales, keyEvents),
+    [dailySales, keyEvents],
   );
 
   const hasKeyEventsWithEndDate = useMemo(
@@ -386,6 +392,43 @@ export default function CatalogAnalysisCard({
                       </tbody>
                     </table>
                   </div>
+                  {timeRepartition != null && (
+                    <div className="catalog-sales-pie-block">
+                      <h4 className="catalog-sales-pie-title">By time</h4>
+                      <div
+                        className="catalog-pie-chart catalog-sales-pie"
+                        role="img"
+                        aria-label="Time repartition: during key event vs outside (since first sale)"
+                        style={{
+                          background: `conic-gradient(${PIE_COLORS[0]} 0% ${timeRepartition.duringPct}%, ${PIE_COLORS[1]} ${timeRepartition.duringPct}% 100%)`,
+                        }}
+                      />
+                      <table className="catalog-pie-legend-table" aria-label="Time breakdown">
+                        <tbody>
+                          <tr>
+                            <td className="catalog-pie-legend-td-swatch">
+                              <span className="catalog-pie-legend-swatch" style={{ backgroundColor: PIE_COLORS[0] }} />
+                            </td>
+                            <td>During key event</td>
+                            <td className="catalog-pie-legend-td-num">
+                              {timeRepartition.duringKeyEventDays.toFixed(0)} days
+                            </td>
+                            <td className="catalog-pie-legend-td-num">{timeRepartition.duringPct.toFixed(1)}%</td>
+                          </tr>
+                          <tr>
+                            <td className="catalog-pie-legend-td-swatch">
+                              <span className="catalog-pie-legend-swatch" style={{ backgroundColor: PIE_COLORS[1] }} />
+                            </td>
+                            <td>Outside key event</td>
+                            <td className="catalog-pie-legend-td-num">
+                              {timeRepartition.outsideKeyEventDays.toFixed(0)} days
+                            </td>
+                            <td className="catalog-pie-legend-td-num">{timeRepartition.outsidePct.toFixed(1)}%</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </>
             );

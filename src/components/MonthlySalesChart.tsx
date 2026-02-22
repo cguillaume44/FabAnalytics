@@ -1,7 +1,6 @@
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import type { MonthlySalesPoint } from '../utils/monthlySales';
-import type { KeyEvent } from '../types/keyEvents';
 
 export type ChartViewMode = 'monthly' | 'yearly';
 
@@ -88,7 +87,6 @@ interface Props {
   viewMode: ChartViewMode;
   onViewModeChange: (mode: ChartViewMode) => void;
   privacyMask?: boolean;
-  keyEvents?: KeyEvent[];
 }
 
 /** One point for rendering (monthly or yearly) */
@@ -113,7 +111,7 @@ function formatCurrency(n: number, mask: boolean): string {
   return mask ? '**$' : formatUSD(n);
 }
 
-export default function MonthlySalesChart({ data, viewMode, onViewModeChange, privacyMask = false, keyEvents = [] }: Props) {
+export default function MonthlySalesChart({ data, viewMode, onViewModeChange, privacyMask = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [hovered, setHovered] = useState<number | null>(null);
@@ -140,20 +138,6 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
 
   const monthlySalesForMovingAvg = viewMode === 'monthly' ? data : [];
 
-  /** Key events to show as vertical markers (monthly view only, visible, with start date in chart range). */
-  const keyEventsWithPosition = useMemo(() => {
-    if (viewMode !== 'monthly' || keyEvents.length === 0) return [];
-    const filtered = keyEvents.filter((e) => e.visibleOnGraph !== false);
-    return filtered
-      .map((event) => {
-        const month = event.startDate.slice(0, 7); // YYYY-MM
-        const index = displayData.findIndex((d) => d.key === month);
-        return index >= 0 ? { event, index } : null;
-      })
-      .filter((x): x is { event: KeyEvent; index: number } => x !== null);
-  }, [viewMode, keyEvents, displayData]);
-
-  const showKeyEventsAxis = viewMode === 'monthly' && keyEventsWithPosition.length > 0;
   const plotTop = TOP_PAD;
   const plotH = CHART_HEIGHT - plotTop - BOTTOM_PAD;
 
@@ -388,41 +372,6 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
           />
         )}
 
-        {/* Key event vertical markers with label on the line, rotated 90° (monthly only) */}
-        {showKeyEventsAxis &&
-          keyEventsWithPosition.map(({ event, index }) => {
-            const markerX = LEFT_PAD + index * barSlotW + barSlotW / 2;
-            const labelTopMargin = 10;
-            const labelRightMargin = 8; // gap between end of text and the line (line is to the right of the text)
-            const labelY = plotTop + labelTopMargin;
-            const labelX = markerX - labelRightMargin; // end of text sits here, line is at markerX
-            return (
-              <g key={event.id ?? event.name + event.startDate} aria-label={`Key event: ${event.name}`}>
-                <line
-                  x1={markerX}
-                  y1={plotTop}
-                  x2={markerX}
-                  y2={plotTop + plotH}
-                  stroke="var(--color-secondary)"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 3"
-                  opacity={0.7}
-                />
-                <text
-                  x={labelX}
-                  y={labelY}
-                  textAnchor="end"
-                  fill="var(--color-text-tertiary)"
-                  fontSize={10}
-                  fontWeight={500}
-                  fontFamily="var(--font-family)"
-                  transform={`rotate(-90, ${labelX}, ${labelY})`}
-                >
-                  {event.name}
-                </text>
-              </g>
-            );
-          })}
       </svg>
       {/* Tooltip on bar hover — portaled to body so it can overflow without scrollbar or clipping */}
       {hovered !== null &&

@@ -426,3 +426,103 @@ export function getSalesByKeyEvent(
 
   return result;
 }
+
+export interface TimeRepartitionByKeyEventResult {
+  /** Total calendar days from first sale period to last sale period (in data). */
+  totalDays: number;
+  /** Calendar days covered by (enabled) key events, merged and clipped to data range. */
+  duringKeyEventDays: number;
+  /** totalDays - duringKeyEventDays */
+  outsideKeyEventDays: number;
+  duringPct: number;
+  outsidePct: number;
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** Merge overlapping [start, end] ranges (timestamps). */
+function mergeRanges(ranges: { start: number; end: number }[]): { start: number; end: number }[] {
+  if (ranges.length === 0) return [];
+  const sorted = [...ranges].sort((a, b) => a.start - b.start);
+  const merged: { start: number; end: number }[] = [{ ...sorted[0]! }];
+  for (let i = 1; i < sorted.length; i++) {
+    const cur = sorted[i]!;
+    const last = merged[merged.length - 1]!;
+    if (cur.start <= last.end + 1) {
+      last.end = Math.max(last.end, cur.end);
+    } else {
+      merged.push({ ...cur });
+    }
+  }
+  return merged;
+}
+
+/**
+ * Returns the repartition of time (since first sale in data to last sale in data) between
+ * "during key event" and "outside key event". Key events are merged when overlapping.
+ * Only considers enabled key events with an end date; uses daily sales only for the date range.
+ */
+export function getTimeRepartitionByKeyEvent(
+  dailySales: CSVRow[],
+  keyEvents: KeyEvent[],
+): TimeRepartitionByKeyEventResult | null {
+  const ranges = keyEvents
+    .filter((e) => e.enabled && e.endDate != null && e.endDate.trim() !== '')
+    .map((e) => {
+      const start = new Date(e.startDate).getTime();
+      const end = new Date(e.endDate!).getTime();
+      return { start, end };
+    })
+    .filter((r) => !Number.isNaN(r.start) && !Number.isNaN(r.end));
+
+  if (ranges.length === 0) return null;
+
+  let periodCol: string | null = null;
+  if (dailySales.length > 0 && dailySales[0]) {
+    periodCol =
+      findColumn(dailySales[0], PERIOD_KEYS) ??
+      findPeriodColumnFallback(dailySales[0]);
+  }
+  if (!periodCol) return null;
+
+  let minPeriod: string | null = null;
+  let maxPeriod: string | null = null;
+  for (const row of dailySales) {
+    const period = row[periodCol] ? parsePeriod(row[periodCol] ?? '') : null;
+    if (period) {
+      if (!minPeriod || period < minPeriod) minPeriod = period;
+      if (!maxPeriod || period > maxPeriod) maxPeriod = period;
+    }
+  }
+  if (!minPeriod || !maxPeriod || !/^\d{4}-\d{2}$/.test(minPeriod) || !/^\d{4}-\d{2}$/.test(maxPeriod)) {
+    return null;
+  }
+
+  const [minY, minM] = minPeriod.split('-').map(Number);
+  const [maxY, maxM] = maxPeriod.split('-').map(Number);
+  const firstDate = new Date(minY!, minM! - 1, 1).getTime();
+  const lastDate = new Date(maxY!, maxM!, 0, 23, 59, 59, 999).getTime();
+  const totalMs = lastDate - firstDate + 1;
+  if (totalMs <= 0) return null;
+  const totalDays = totalMs / MS_PER_DAY;
+
+  const merged = mergeRanges(ranges);
+  let duringMs = 0;
+  for (const r of merged) {
+    const clipStart = Math.max(r.start, firstDate);
+    const clipEnd = Math.min(r.end, lastDate);
+    if (clipEnd >= clipStart) duringMs += clipEnd - clipStart + 1;
+  }
+  const duringKeyEventDays = duringMs / MS_PER_DAY;
+  const outsideKeyEventDays = Math.max(0, totalDays - duringKeyEventDays);
+  const duringPct = totalDays > 0 ? (duringKeyEventDays / totalDays) * 100 : 0;
+  const outsidePct = totalDays > 0 ? (outsideKeyEventDays / totalDays) * 100 : 0;
+
+  return {
+    totalDays,
+    duringKeyEventDays,
+    outsideKeyEventDays,
+    duringPct,
+    outsidePct,
+  };
+}

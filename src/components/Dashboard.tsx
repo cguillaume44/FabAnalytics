@@ -35,7 +35,6 @@ export default function Dashboard({
           viewMode={viewMode}
           onViewModeChange={setViewMode}
           privacyMask={privacyMask}
-          keyEvents={keyEvents}
         />
         <KPICards data={monthlySalesData} viewMode={viewMode} privacyMask={privacyMask} />
       </div>

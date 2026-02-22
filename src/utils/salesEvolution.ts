@@ -236,10 +236,6 @@ export function getOverviewForBrush(
   if (fullSeries.length === 0) {
     return { overviewData: [], overviewIndexRanges: [] };
   }
-  const result = aggregateSeriesByRange(fullSeries, assetKeys);
-  if (result.granularity === 'month' && result.chartData.length > 0) {
-    return { overviewData: result.chartData, overviewIndexRanges: result.indexRanges };
-  }
   const byMonth = new Map<string, { point: SalesEvolutionPoint; start: number; end: number }>();
   for (let i = 0; i < fullSeries.length; i++) {
     const p = fullSeries[i]!;
@@ -382,6 +378,7 @@ export function getMonthlySalesEvolutionSeries(
     dailySeries.length > 0
       ? aggregateSeriesByRange(dailySeries, dailyAssetKeys, 'month')
       : { chartData: [] as SalesEvolutionPoint[], indexRanges: [] as { start: number; end: number }[] };
+  const dailyMonthlyByMonth = new Map(dailyMonthlyAgg.chartData.map((point) => [point.date, point] as const));
 
   // Quantity by month from daily: YYYY-MM -> assetKey -> qty
   const quantityByMonth = new Map<string, Map<string, number>>();
@@ -477,7 +474,7 @@ export function getMonthlySalesEvolutionSeries(
 
   const series: SalesEvolutionPoint[] = sortedMonths.map((month) => {
     const point: SalesEvolutionPoint = { date: month };
-    const dailyPoint = dailyMonthlyAgg.chartData.find((p) => p.date === month);
+    const dailyPoint = dailyMonthlyByMonth.get(month);
     const reportMap = byPeriod.get(month);
     for (const dataKey of assetKeys) {
       let revenue = 0;

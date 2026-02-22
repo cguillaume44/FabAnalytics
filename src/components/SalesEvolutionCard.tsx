@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
+import { useMemo, useState, useCallback, useRef, useEffect, useDeferredValue, startTransition } from 'react';
 import {
   BarChart,
   Bar,
@@ -18,7 +18,6 @@ import {
   aggregateSeriesByRange,
   getOverviewForBrush,
   type Granularity,
-  type SalesEvolutionPoint,
 } from '../utils/salesEvolution';
 import type { CSVRow, MonthlyReportRow } from '../types/csv';
 import type { KeyEvent } from '../types/keyEvents';
@@ -188,33 +187,17 @@ function AxisTickTwoLine(props: {
   y?: number | string;
   payload?: { value?: string };
   granularity?: Granularity;
-  chartData?: SalesEvolutionPoint[];
+  monthLabelDates?: Set<string>;
 }) {
-  const { x = 0, y = 0, payload, granularity, chartData = [] } = props;
+  const { x = 0, y = 0, payload, granularity, monthLabelDates } = props;
   const xNum = typeof x === 'number' ? x : Number(x) || 0;
   const yNum = typeof y === 'number' ? y : Number(y) || 0;
   const value = payload?.value ?? '';
   
   // For daily granularity, only show month on first day of each month
   let shouldShowMonth = true;
-  if (granularity === 'day' && chartData.length > 0) {
-    const currentDate = String(value);
-    const currentIndex = chartData.findIndex((d) => d.date === currentDate);
-    if (currentIndex > 0) {
-      const prevDate = chartData[currentIndex - 1]?.date;
-      if (prevDate) {
-        const currentMonth = currentDate.slice(0, 7); // YYYY-MM
-        const prevMonth = prevDate.slice(0, 7);
-        // Only show month if this is the first day of a new month
-        shouldShowMonth = currentMonth !== prevMonth;
-      } else {
-        // First item always shows month
-        shouldShowMonth = true;
-      }
-    } else {
-      // First item always shows month
-      shouldShowMonth = true;
-    }
+  if (granularity === 'day') {
+    shouldShowMonth = monthLabelDates ? monthLabelDates.has(String(value)) : true;
   }
   
   const { line1, line2 } = getAxisLabelParts(String(value), granularity);
@@ -259,20 +242,23 @@ export default function SalesEvolutionCard({
   );
 
   const [brushRange, setBrushRange] = useState<{ startIndex: number; endIndex: number } | null>(null);
+  const deferredBrushRange = useDeferredValue(brushRange);
+  const pendingBrushRangeRef = useRef<{ startIndex: number; endIndex: number } | null>(null);
+  const brushRafRef = useRef<number | null>(null);
 
   const isMonthlySource = source === 'monthly';
   const visibleSlice = useMemo(() => {
     if (isMonthlySource) return series;
-    if (!brushRange || series.length === 0) return series;
-    const start = Math.max(0, brushRange.startIndex);
-    const end = Math.min(series.length - 1, Math.max(start, brushRange.endIndex));
+    if (!deferredBrushRange || series.length === 0) return series;
+    const start = Math.max(0, deferredBrushRange.startIndex);
+    const end = Math.min(series.length - 1, Math.max(start, deferredBrushRange.endIndex));
     return series.slice(start, end + 1);
-  }, [series, brushRange, isMonthlySource]);
+  }, [series, deferredBrushRange, isMonthlySource]);
 
-  const { overviewIndexRanges } = useMemo(
-    () => getOverviewForBrush(series, assetKeys),
-    [series, assetKeys],
-  );
+  const { overviewIndexRanges } = useMemo(() => {
+    if (isMonthlySource) return { overviewData: [], overviewIndexRanges: [] };
+    return getOverviewForBrush(series, assetKeys);
+  }, [series, assetKeys, isMonthlySource]);
 
   /** Weekly overview data for the range selector (less smooth than monthly). */
   const { overviewDataWithMa, weeklyIndexRanges } = useMemo(() => {
@@ -338,9 +324,9 @@ export default function SalesEvolutionCard({
   /** When brush is active, base granularity on number of overview (monthly) segments. When monthly source, always month. */
   const preferredGranularity = useMemo((): Granularity | undefined => {
     if (isMonthlySource) return 'month';
-    if (!brushRange || overviewIndexRanges.length === 0) return undefined;
-    const start = brushRange.startIndex;
-    const end = brushRange.endIndex;
+    if (!deferredBrushRange || overviewIndexRanges.length === 0) return undefined;
+    const start = deferredBrushRange.startIndex;
+    const end = deferredBrushRange.endIndex;
     let count = 0;
     for (const r of overviewIndexRanges) {
       if (r.end >= start && r.start <= end) count++;
@@ -350,7 +336,15 @@ export default function SalesEvolutionCard({
     if (count <= 4) return 'day';
     if (count <= 8) return 'week';
     return 'month';
-  }, [brushRange, overviewIndexRanges, isMonthlySource]);
+  }, [deferredBrushRange, overviewIndexRanges, isMonthlySource]);
+
+  const brushTickLabelByDate = useMemo(() => {
+    const labels = new Map<string, string>();
+    for (const p of overviewDataWithMa) {
+      labels.set(p.date, formatAxisDate(String(p.date), 'week'));
+    }
+    return labels;
+  }, [overviewDataWithMa]);
 
   const { chartData: rawChartData, indexRanges, granularity } = useMemo(
     () => aggregateSeriesByRange(visibleSlice, assetKeys, preferredGranularity),
@@ -408,6 +402,66 @@ export default function SalesEvolutionCard({
       }),
     [rawChartData, assetKeys],
   );
+
+  const assetIndexByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    assetKeys.forEach((key, index) => map.set(key, index));
+    return map;
+  }, [assetKeys]);
+
+  const monthLabelDates = useMemo(() => {
+    const dates = new Set<string>();
+    if (granularity !== 'day') return dates;
+    for (let i = 0; i < chartData.length; i++) {
+      const current = String(chartData[i]?.date ?? '');
+      if (!current) continue;
+      if (i === 0) {
+        dates.add(current);
+        continue;
+      }
+      const prev = String(chartData[i - 1]?.date ?? '');
+      if (current.slice(0, 7) !== prev.slice(0, 7)) dates.add(current);
+    }
+    return dates;
+  }, [chartData, granularity]);
+
+  const quantitiesByChartDate = useMemo(() => {
+    const byDate = new Map<string, { byAsset: Record<string, number>; total: number }>();
+
+    for (let chartIndex = 0; chartIndex < chartData.length; chartIndex++) {
+      const date = String(chartData[chartIndex]?.date ?? '');
+      if (!date) continue;
+
+      const byAsset: Record<string, number> = {};
+      let total = 0;
+      const range = indexRanges[chartIndex];
+
+      if (range) {
+        for (let i = range.start; i <= range.end; i++) {
+          const originalPoint = visibleSlice[i];
+          if (!originalPoint) continue;
+          const qtyMap = quantityData.get(originalPoint.date);
+          if (!qtyMap) continue;
+          for (const [assetKey, qty] of qtyMap) {
+            byAsset[assetKey] = (byAsset[assetKey] ?? 0) + qty;
+            total += qty;
+          }
+        }
+      } else {
+        const qtyMap = quantityData.get(date);
+        if (qtyMap) {
+          for (const [assetKey, qty] of qtyMap) {
+            byAsset[assetKey] = qty;
+            total += qty;
+          }
+        }
+      }
+
+      byDate.set(date, { byAsset, total });
+    }
+
+    return byDate;
+  }, [chartData, indexRanges, visibleSlice, quantityData]);
 
   const keyEventAreas = useMemo(() => {
     if (granularity !== 'day' || chartData.length === 0 || keyEvents.length === 0) return [];
@@ -481,13 +535,50 @@ export default function SalesEvolutionCard({
       const re = Math.max(rs, Math.min(range.endIndex, weeklyIndexRanges.length - 1));
       const newStart = weeklyIndexRanges[rs]!.start;
       const newEnd = weeklyIndexRanges[re]!.end;
-      setBrushRange({
+      const nextRange = {
         startIndex: newStart,
         endIndex: Math.min(newEnd, series.length - 1),
+      };
+      const pending = pendingBrushRangeRef.current;
+      if (
+        pending &&
+        pending.startIndex === nextRange.startIndex &&
+        pending.endIndex === nextRange.endIndex
+      ) {
+        return;
+      }
+      pendingBrushRangeRef.current = nextRange;
+
+      if (brushRafRef.current != null) return;
+      brushRafRef.current = requestAnimationFrame(() => {
+        brushRafRef.current = null;
+        const queued = pendingBrushRangeRef.current;
+        if (!queued) return;
+        pendingBrushRangeRef.current = null;
+        startTransition(() => {
+          setBrushRange((prev) => {
+            if (
+              prev &&
+              prev.startIndex === queued.startIndex &&
+              prev.endIndex === queued.endIndex
+            ) {
+              return prev;
+            }
+            return queued;
+          });
+        });
       });
     },
     [weeklyIndexRanges, series.length],
   );
+
+  useEffect(() => {
+    return () => {
+      if (brushRafRef.current != null) {
+        cancelAnimationFrame(brushRafRef.current);
+      }
+    };
+  }, []);
 
   const renderTooltipContent = useCallback(
     (props: unknown) => {
@@ -506,41 +597,10 @@ export default function SalesEvolutionCard({
         .filter((key) => payloadByKey.has(key))
         .map((key) => ({ key, p: payloadByKey.get(key)! }));
       
-      // Calculate aggregated quantity for the tooltip date
       const tooltipDate = String(label);
-      const quantitiesByAsset: Record<string, number> = {};
-      
-      // Find the date range in the original series that corresponds to this aggregated point
-      const chartDataIndex = chartData.findIndex((d) => d.date === tooltipDate);
-      if (chartDataIndex >= 0 && chartDataIndex < indexRanges.length) {
-        const range = indexRanges[chartDataIndex]!;
-        // Sum quantities from the original series for this date range
-        for (let i = range.start; i <= range.end; i++) {
-          const originalPoint = visibleSlice[i];
-          if (originalPoint) {
-            const dateKey = originalPoint.date;
-            const qtyMap = quantityData.get(dateKey);
-            if (qtyMap) {
-              for (const assetKey of assetKeys) {
-                const qty = qtyMap.get(assetKey) ?? 0;
-                quantitiesByAsset[assetKey] = (quantitiesByAsset[assetKey] ?? 0) + qty;
-              }
-            }
-          }
-        }
-      } else {
-        // Fallback: try direct lookup for daily granularity
-        const qtyMap = quantityData.get(tooltipDate);
-        if (qtyMap) {
-          for (const assetKey of assetKeys) {
-            const qty = qtyMap.get(assetKey) ?? 0;
-            quantitiesByAsset[assetKey] = qty;
-          }
-        }
-      }
-      
-      // Calculate total quantity from all assets
-      const totalQuantity = Object.values(quantitiesByAsset).reduce((sum, qty) => sum + qty, 0);
+      const quantityEntry = quantitiesByChartDate.get(tooltipDate);
+      const quantitiesByAsset = quantityEntry?.byAsset ?? {};
+      const totalQuantity = quantityEntry?.total ?? 0;
       
       return (
         <div
@@ -579,7 +639,7 @@ export default function SalesEvolutionCard({
         </div>
       );
     },
-    [assetDisplayNames, privacyMask, granularity, chartData, indexRanges, visibleSlice, quantityData, assetKeys, sortedAssetKeys],
+    [assetDisplayNames, privacyMask, granularity, quantitiesByChartDate, sortedAssetKeys],
   );
 
   const renderLegend = useCallback(
@@ -768,22 +828,13 @@ export default function SalesEvolutionCard({
               >
                 <XAxis dataKey="date" hide />
                 <YAxis hide />
-                {assetKeys.map((dataKey) => (
-                  <Bar
-                    key={dataKey}
-                    dataKey={dataKey}
-                    stackId="1"
-                    fill="transparent"
-                    stroke="none"
-                    isAnimationActive={false}
-                  />
-                ))}
+                <Bar dataKey="movingAvg" fill="transparent" stroke="none" isAnimationActive={false} />
                 <Brush
                   dataKey="date"
                   height={64}
                   stroke="var(--color-border)"
                   fill="transparent"
-                  tickFormatter={(v) => formatAxisDate(String(v), 'week')}
+                  tickFormatter={(v) => brushTickLabelByDate.get(String(v)) ?? String(v)}
                   onChange={handleBrushChange}
                 />
               </BarChart>
@@ -800,7 +851,7 @@ export default function SalesEvolutionCard({
             <XAxis
               dataKey="date"
               stroke="var(--color-text-tertiary)"
-              tick={(props) => <AxisTickTwoLine {...props} granularity={granularity} chartData={chartData} />}
+              tick={(props) => <AxisTickTwoLine {...props} granularity={granularity} monthLabelDates={monthLabelDates} />}
               interval={xAxisInterval}
               tickMargin={10}
             />
@@ -832,7 +883,7 @@ export default function SalesEvolutionCard({
             <Tooltip content={renderTooltipContent} />
             {sortedAssetKeys.map((dataKey) => {
               // Map sorted asset key back to original index for color
-              const originalIndex = assetKeys.indexOf(dataKey);
+              const originalIndex = assetIndexByKey.get(dataKey) ?? -1;
               return (
                 <Bar
                   key={dataKey}
@@ -847,7 +898,7 @@ export default function SalesEvolutionCard({
         </ResponsiveContainer>
         <div style={{ paddingTop: '24px' }}>
           {renderLegend({ payload: visibleAssetKeys.map((key) => {
-            const assetIndex = assetKeys.indexOf(key);
+            const assetIndex = assetIndexByKey.get(key) ?? -1;
             return {
               value: assetDisplayNames[key] ?? key,
               dataKey: key,
