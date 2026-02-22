@@ -1,4 +1,4 @@
-import type { CSVRow } from '../types/csv';
+import type { CSVRow, MonthlyReportRow } from '../types/csv';
 
 const ASSET_NAME_KEYS = [
   'listing title',
@@ -363,4 +363,133 @@ export function getSalesEvolutionSeries(
   for (const [k, v] of displayNameByKey) assetDisplayNames[k] = v;
 
   return { series, assetKeys, assetDisplayNames, quantityData: quantityByDate };
+}
+
+/**
+ * Builds monthly time-series for the Sales evolution chart from daily sales (aggregated by month)
+ * and monthly reports. Each point has date (YYYY-MM) and one numeric key per asset.
+ * Used when the user selects "Monthly" source; no daily/weekly zoom.
+ */
+export function getMonthlySalesEvolutionSeries(
+  dailySales: CSVRow[],
+  monthlyReports: MonthlyReportRow[],
+): SalesEvolutionResult {
+  const dailyResult = getSalesEvolutionSeries(dailySales);
+  const { series: dailySeries, assetKeys: dailyAssetKeys, assetDisplayNames: dailyDisplayNames, quantityData: dailyQuantity } = dailyResult;
+
+  // Aggregate daily series by month
+  const dailyMonthlyAgg =
+    dailySeries.length > 0
+      ? aggregateSeriesByRange(dailySeries, dailyAssetKeys, 'month')
+      : { chartData: [] as SalesEvolutionPoint[], indexRanges: [] as { start: number; end: number }[] };
+
+  // Quantity by month from daily: YYYY-MM -> assetKey -> qty
+  const quantityByMonth = new Map<string, Map<string, number>>();
+  for (const [date, assetMap] of dailyQuantity) {
+    const month = date.slice(0, 7);
+    let monthMap = quantityByMonth.get(month);
+    if (!monthMap) {
+      monthMap = new Map();
+      quantityByMonth.set(month, monthMap);
+    }
+    for (const [assetKey, qty] of assetMap) {
+      monthMap.set(assetKey, (monthMap.get(assetKey) ?? 0) + qty);
+    }
+  }
+
+  // Monthly reports: by period (YYYY-MM), by asset (productTitle), sum earnedRevenue and netUnitSold
+  const byPeriod = new Map<string, Map<string, { revenue: number; qty: number; displayName: string }>>();
+  for (const row of monthlyReports) {
+    const period = row.period;
+    if (!period || !/^\d{4}-\d{2}$/.test(period)) continue;
+    const dataKey = sanitizeDataKey(row.productTitle ?? '');
+    const displayName = (row.productTitle ?? '').trim() || dataKey;
+    let periodMap = byPeriod.get(period);
+    if (!periodMap) {
+      periodMap = new Map();
+      byPeriod.set(period, periodMap);
+    }
+    const existing = periodMap.get(dataKey);
+    const rev = Number(row.earnedRevenue) || 0;
+    const qty = Number(row.netUnitSold) || 0;
+    if (existing) {
+      existing.revenue += rev;
+      existing.qty += qty;
+    } else {
+      periodMap.set(dataKey, { revenue: rev, qty, displayName });
+    }
+  }
+
+  const allMonthsWithData = new Set<string>();
+  for (const p of dailyMonthlyAgg.chartData) {
+    allMonthsWithData.add(p.date);
+  }
+  for (const p of byPeriod.keys()) {
+    allMonthsWithData.add(p);
+  }
+  const sortedMonthsWithData = [...allMonthsWithData].sort();
+
+  // Fill every month between first and last so months without sales still take space on the graph
+  const sortedMonths: string[] = [];
+  if (sortedMonthsWithData.length > 0) {
+    const first = sortedMonthsWithData[0]!;
+    const last = sortedMonthsWithData[sortedMonthsWithData.length - 1]!;
+    const firstParts = first.split('-');
+    const lastParts = last.split('-');
+    let y = parseInt(firstParts[0] ?? '0', 10);
+    let m = parseInt(firstParts[1] ?? '0', 10);
+    const lastY = parseInt(lastParts[0] ?? '0', 10);
+    const lastM = parseInt(lastParts[1] ?? '0', 10);
+    while (y < lastY || (y === lastY && m <= lastM)) {
+      sortedMonths.push(`${y}-${String(m).padStart(2, '0')}`);
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+  }
+
+  const allAssetKeys = new Set<string>(dailyAssetKeys);
+  for (const m of byPeriod.values()) {
+    for (const k of m.keys()) allAssetKeys.add(k);
+  }
+  const assetKeys = [...allAssetKeys].sort();
+
+  const assetDisplayNames: Record<string, string> = { ...dailyDisplayNames };
+  for (const periodMap of byPeriod.values()) {
+    for (const [key, v] of periodMap) {
+      if (!assetDisplayNames[key]) assetDisplayNames[key] = v.displayName;
+    }
+  }
+
+  // Merge report quantities into quantityByMonth (daily already in there)
+  for (const [period, periodMap] of byPeriod) {
+    let monthQtyMap = quantityByMonth.get(period);
+    if (!monthQtyMap) {
+      monthQtyMap = new Map();
+      quantityByMonth.set(period, monthQtyMap);
+    }
+    for (const [dataKey, cell] of periodMap) {
+      monthQtyMap.set(dataKey, (monthQtyMap.get(dataKey) ?? 0) + cell.qty);
+    }
+  }
+
+  const series: SalesEvolutionPoint[] = sortedMonths.map((month) => {
+    const point: SalesEvolutionPoint = { date: month };
+    const dailyPoint = dailyMonthlyAgg.chartData.find((p) => p.date === month);
+    const reportMap = byPeriod.get(month);
+    for (const dataKey of assetKeys) {
+      let revenue = 0;
+      if (dailyPoint && typeof dailyPoint[dataKey] === 'number') revenue += Number(dailyPoint[dataKey]);
+      if (reportMap) {
+        const cell = reportMap.get(dataKey);
+        if (cell) revenue += cell.revenue;
+      }
+      point[dataKey] = revenue;
+    }
+    return point;
+  });
+
+  return { series, assetKeys, assetDisplayNames, quantityData: quantityByMonth };
 }

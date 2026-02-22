@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import type { MonthlySalesPoint } from '../utils/monthlySales';
 import type { KeyEvent } from '../types/keyEvents';
 
@@ -100,7 +101,6 @@ interface DisplayPoint {
 
 const CHART_HEIGHT = 260;
 const TOP_PAD = 30;
-const KEY_EVENTS_AXIS_HEIGHT = 24;
 const BOTTOM_PAD = 62;
 const LEFT_PAD = 54;
 const RIGHT_PAD = 16;
@@ -117,7 +117,6 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [hovered, setHovered] = useState<number | null>(null);
-  const [hoveredKeyEvent, setHoveredKeyEvent] = useState<KeyEvent | null>(null);
 
   const yearlyData = useMemo(() => aggregateByYear(data), [data]);
   const hasYearlyView = yearlyData.length > 0;
@@ -155,7 +154,7 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
   }, [viewMode, keyEvents, displayData]);
 
   const showKeyEventsAxis = viewMode === 'monthly' && keyEventsWithPosition.length > 0;
-  const plotTop = showKeyEventsAxis ? TOP_PAD + KEY_EVENTS_AXIS_HEIGHT : TOP_PAD;
+  const plotTop = TOP_PAD;
   const plotH = CHART_HEIGHT - plotTop - BOTTOM_PAD;
 
   useEffect(() => {
@@ -173,7 +172,7 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
     return (
       <div className="monthly-sales-chart">
         <div className="monthly-sales-chart-header">
-          <div className="monthly-sales-chart-header-left">
+          <div className="monthly-sales-chart-header-row">
             <h3 className="monthly-sales-chart-title">
               {viewMode === 'monthly' ? 'Monthly payout' : 'Yearly payout'}
             </h3>
@@ -213,7 +212,7 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
   return (
     <div ref={containerRef} className="monthly-sales-chart">
       <div className="monthly-sales-chart-header">
-        <div className="monthly-sales-chart-header-left">
+        <div className="monthly-sales-chart-header-row">
           <h3 className="monthly-sales-chart-title">
             {viewMode === 'monthly' ? 'Monthly payout' : 'Yearly payout'}
           </h3>
@@ -249,34 +248,6 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
         role="img"
         aria-label={viewMode === 'monthly' ? 'Monthly sales bar chart' : 'Yearly sales bar chart'}
       >
-        {/* Key events axis: horizontal strip above chart; event name only when hovering a marker */}
-        {showKeyEventsAxis && (
-          <g aria-label="Key events">
-            <rect
-              x={LEFT_PAD}
-              y={0}
-              width={plotW}
-              height={KEY_EVENTS_AXIS_HEIGHT}
-              fill="var(--color-bg-secondary)"
-              pointerEvents="none"
-            />
-            {hoveredKeyEvent ? (
-              <text
-                x={LEFT_PAD + plotW / 2}
-                y={KEY_EVENTS_AXIS_HEIGHT / 2 + 4}
-                textAnchor="middle"
-                fill="var(--color-text-primary)"
-                fontSize={12}
-                fontWeight={600}
-                fontFamily="var(--font-family)"
-                pointerEvents="none"
-              >
-                {hoveredKeyEvent.name}
-              </text>
-            ) : null}
-          </g>
-        )}
-
         {/* Y-axis grid lines and labels */}
         {yTicks.map((tick) => {
           const y = plotTop + yScale(tick);
@@ -303,24 +274,6 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
             </g>
           );
         })}
-
-        {/* Moving average line (monthly view only) */}
-        {showMovingAverage && (
-          <polyline
-            points={movingAverages
-              .map((avg, i) => {
-                const x = LEFT_PAD + i * barSlotW + barSlotW / 2;
-                const y = plotTop + yScale(avg);
-                return `${x},${y}`;
-              })
-              .join(' ')}
-            fill="none"
-            stroke="var(--color-secondary)"
-            strokeWidth={2}
-            strokeDasharray="4 4"
-            opacity={0.8}
-          />
-        )}
 
         {/* Bars */}
         {displayData.map((point, i) => {
@@ -370,32 +323,6 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
                 />
               )}
 
-              {/* Tooltip on hover */}
-              {isHovered && (
-                <g transform={`translate(${x + barW / 2}, ${y - 8})`}>
-                  <text
-                    y={0}
-                    textAnchor="middle"
-                    fill="var(--color-text-primary)"
-                    fontSize={11}
-                    fontWeight={500}
-                    fontFamily="var(--font-family)"
-                  >
-                    {point.label}
-                  </text>
-                  <text
-                    y={14}
-                    textAnchor="middle"
-                    fill="var(--color-text-primary)"
-                    fontSize={12}
-                    fontWeight={600}
-                    fontFamily="var(--font-family)"
-                  >
-                    {formatCurrency(point.sales, privacyMask)}
-                  </text>
-                </g>
-              )}
-
               {/* Label below bar: monthly = rotated month + year under Jan; yearly = horizontal year */}
               {(() => {
                 const barCenterX = LEFT_PAD + i * barSlotW + barSlotW / 2;
@@ -443,40 +370,101 @@ export default function MonthlySalesChart({ data, viewMode, onViewModeChange, pr
           );
         })}
 
-        {/* Key event vertical markers on top of bars so they are hoverable (monthly only) */}
+        {/* Moving average line (monthly view only) — drawn above bars for visibility */}
+        {showMovingAverage && (
+          <polyline
+            points={movingAverages
+              .map((avg, i) => {
+                const lineX = LEFT_PAD + i * barSlotW + barSlotW / 2;
+                const lineY = plotTop + yScale(avg);
+                return `${lineX},${lineY}`;
+              })
+              .join(' ')}
+            fill="none"
+            stroke="var(--color-warning)"
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {/* Key event vertical markers with label on the line, rotated 90° (monthly only) */}
         {showKeyEventsAxis &&
           keyEventsWithPosition.map(({ event, index }) => {
             const markerX = LEFT_PAD + index * barSlotW + barSlotW / 2;
-            const isHovered = hoveredKeyEvent?.id === event.id || hoveredKeyEvent?.name === event.name;
+            const labelTopMargin = 10;
+            const labelRightMargin = 8; // gap between end of text and the line (line is to the right of the text)
+            const labelY = plotTop + labelTopMargin;
+            const labelX = markerX - labelRightMargin; // end of text sits here, line is at markerX
             return (
-              <g
-                key={event.id ?? event.name + event.startDate}
-                onMouseEnter={() => setHoveredKeyEvent(event)}
-                onMouseLeave={() => setHoveredKeyEvent(null)}
-                style={{ cursor: 'pointer' }}
-              >
+              <g key={event.id ?? event.name + event.startDate} aria-label={`Key event: ${event.name}`}>
                 <line
                   x1={markerX}
                   y1={plotTop}
                   x2={markerX}
                   y2={plotTop + plotH}
                   stroke="var(--color-secondary)"
-                  strokeWidth={isHovered ? 2.5 : 1.5}
+                  strokeWidth={1.5}
                   strokeDasharray="4 3"
-                  opacity={isHovered ? 1 : 0.7}
+                  opacity={0.7}
                 />
-                <rect
-                  x={markerX - 8}
-                  y={plotTop}
-                  width={16}
-                  height={plotH}
-                  fill="transparent"
-                  aria-label={`Key event: ${event.name}`}
-                />
+                <text
+                  x={labelX}
+                  y={labelY}
+                  textAnchor="end"
+                  fill="var(--color-text-tertiary)"
+                  fontSize={10}
+                  fontWeight={500}
+                  fontFamily="var(--font-family)"
+                  transform={`rotate(-90, ${labelX}, ${labelY})`}
+                >
+                  {event.name}
+                </text>
               </g>
             );
           })}
       </svg>
+      {/* Tooltip on bar hover — portaled to body so it can overflow without scrollbar or clipping */}
+      {hovered !== null &&
+        (() => {
+          const point = displayData[hovered];
+          if (!point) return null;
+          const rect = containerRef.current?.getBoundingClientRect();
+          if (!rect) return null;
+          const barCenterX = LEFT_PAD + hovered * barSlotW + barSlotW / 2;
+          const barH = point.sales > 0 ? Math.max((point.sales / niceMax) * plotH, 2) : 0;
+          const barTop = plotTop + plotH - barH;
+          const tooltipLeft = rect.left + barCenterX;
+          const tooltipTop = rect.top + barTop - 8;
+          return createPortal(
+            <div
+              className="recharts-default-tooltip"
+              style={{
+                position: 'fixed',
+                left: tooltipLeft,
+                top: tooltipTop,
+                transform: 'translate(-50%, -100%)',
+                padding: '8px 12px',
+                background: 'var(--color-bg-secondary)',
+                border: '1px solid var(--color-border)',
+                borderRadius: 'var(--radius-md)',
+                zIndex: 9999,
+                pointerEvents: 'none',
+              }}
+            >
+              <p style={{ margin: '0 0 6px 0', color: 'var(--color-text-primary)', fontWeight: 600 }}>
+                {point.label}
+              </p>
+              <p style={{ margin: '0 0 6px 0', fontSize: 11, color: 'var(--color-text-tertiary)' }}>
+                {viewMode === 'monthly' ? 'Payout for this month' : 'Payout for this year'}
+              </p>
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--color-text-primary)', fontWeight: 500 }}>
+                {formatCurrency(point.sales, privacyMask)}
+              </p>
+            </div>,
+            document.body,
+          );
+        })()}
     </div>
   );
 }

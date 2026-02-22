@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { HiRefresh } from 'react-icons/hi';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
@@ -17,6 +17,8 @@ import {
   clearDailySales,
   clearMonthlyReports,
   clearPayoutReports,
+  clearAllData,
+  importArchive,
   getKeyEvents,
   saveKeyEvent,
   updateKeyEvent,
@@ -30,9 +32,13 @@ import { getCsvDateRange, getPeriodRange } from './utils/sourceStats';
 import type { CSVRow, MonthlyReportRow, PayoutReportRow } from './types/csv';
 import type { KeyEvent } from './types/keyEvents';
 import type { ImportResult, SourceStats } from './types/import';
+import type { ArchiveExport } from './types/archive';
 import './styles/global.css';
 
 export default function App() {
+  const location = useLocation();
+  const isDataImportPage = location.pathname === '/data-import-settings';
+
   const [dailySales, setDailySales] = useState<CSVRow[]>([]);
   const [monthlyReports, setMonthlyReports] = useState<MonthlyReportRow[]>([]);
   const [payoutReports, setPayoutReports] = useState<PayoutReportRow[]>([]);
@@ -51,6 +57,7 @@ export default function App() {
     total: number;
     fileName: string;
   } | null>(null);
+  const [archiveMessage, setArchiveMessage] = useState<string | null>(null);
   const [privacyMask, setPrivacyMask] = useState(false);
 
   const hasData = dailySales.length > 0 || monthlyReports.length > 0 || payoutReports.length > 0;
@@ -284,10 +291,76 @@ export default function App() {
     }
   };
 
+  const handleArchiveExport = () => {
+    setArchiveMessage(null);
+    const archive: ArchiveExport = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      dailySales,
+      monthlyReports,
+      payoutReports,
+      keyEvents: keyEvents.map((e) => ({
+        startDate: e.startDate,
+        endDate: e.endDate,
+        name: e.name,
+        enabled: e.enabled,
+        visibleOnGraph: e.visibleOnGraph,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `fab-analytics-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleArchiveImport = async (archive: ArchiveExport) => {
+    try {
+      setIsLoading(true);
+      setArchiveMessage(null);
+      await importArchive(archive);
+      await refreshData();
+      const total =
+        archive.dailySales.length +
+        archive.monthlyReports.length +
+        archive.payoutReports.length +
+        archive.keyEvents.length;
+      setArchiveMessage(`Restore complete: ${total} total records loaded.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to restore backup';
+      setArchiveMessage(msg);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleDeleteAllData = async () => {
+    try {
+      setIsLoading(true);
+      setArchiveMessage(null);
+      await clearAllData();
+      await refreshData();
+      setImportResult({
+        csv: null,
+        monthly: null,
+        payout: null,
+        keyEvents: null,
+      });
+      setArchiveMessage('All data has been permanently deleted.');
+    } catch (err) {
+      setArchiveMessage(err instanceof Error ? err.message : 'Failed to delete data');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   if (isLoading && !hasData) {
     return (
       <div className="app">
-        <Navbar privacyMask={privacyMask} onPrivacyMaskChange={setPrivacyMask} />
+        <Navbar privacyMask={privacyMask} onPrivacyMaskChange={setPrivacyMask} hideAmountSwitch={isDataImportPage} />
         <main className="app-main">
           <div className="loading-message">
             <HiRefresh
@@ -308,7 +381,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <Navbar privacyMask={privacyMask} onPrivacyMaskChange={setPrivacyMask} />
+      <Navbar privacyMask={privacyMask} onPrivacyMaskChange={setPrivacyMask} hideAmountSwitch={isDataImportPage} />
 
       <main className="app-main">
         {error && (
@@ -358,6 +431,13 @@ export default function App() {
               onDeleteKeyEvent={handleDeleteKeyEvent}
               onImportSuggestedKeyEvents={handleImportSuggestedKeyEvents}
               onClearKeyEvents={handleClearKeyEvents}
+              monthlyReports={monthlyReports}
+              payoutReports={payoutReports}
+              onArchiveExport={handleArchiveExport}
+              onArchiveImport={handleArchiveImport}
+              onDeleteAllData={handleDeleteAllData}
+              archiveMessage={archiveMessage}
+              onArchiveError={setArchiveMessage}
             />
           }
         />

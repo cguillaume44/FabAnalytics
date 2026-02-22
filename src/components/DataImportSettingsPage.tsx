@@ -1,8 +1,5 @@
-import { useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useMemo, useRef } from 'react';
 import {
-  HiArrowLeft,
-  HiChevronDown,
   HiViewGrid,
   HiExternalLink,
   HiCalendar,
@@ -11,6 +8,9 @@ import {
   HiChartBar,
   HiEye,
   HiEyeOff,
+  HiDownload,
+  HiUpload as HiUploadIcon,
+  HiExclamation,
 } from 'react-icons/hi';
 import CSVUploader from './CSVUploader';
 import PasteImporter from './PasteImporter';
@@ -19,31 +19,12 @@ import DataTable from './DataTable';
 import { parsePayoutReport } from '../utils/pasteParsers';
 import type { CSVRow, MonthlyReportRow, PayoutReportRow } from '../types/csv';
 import type { KeyEvent } from '../types/keyEvents';
+import type { ArchiveExport } from '../types/archive';
 import type { SourceStats, ImportResult } from '../types/import';
 import { formatPeriod } from '../utils/displayHelpers';
 
-interface AccordionSectionProps {
-  title: string;
-  subtitle: string;
-  expanded: boolean;
-  onToggle: () => void;
-  children: React.ReactNode;
-}
-
-function AccordionSection({ title, subtitle, expanded, onToggle, children }: AccordionSectionProps) {
-  return (
-    <div className={`accordion-section ${expanded ? 'accordion-section--expanded' : ''}`}>
-      <button className="accordion-header" onClick={onToggle} type="button">
-        <div className="accordion-header-text">
-          <span className="accordion-title">{title}</span>
-          <span className="accordion-subtitle">{subtitle}</span>
-        </div>
-        <HiChevronDown className={`accordion-chevron ${expanded ? 'accordion-chevron--open' : ''}`} />
-      </button>
-      {expanded && <div className="accordion-content">{children}</div>}
-    </div>
-  );
-}
+const DATA_IMPORT_TABS = ['daily-sales', 'monthly-report', 'payout-report', 'key-events', 'archive'] as const;
+type DataImportTab = (typeof DATA_IMPORT_TABS)[number];
 
 function isErrorMessage(msg: string): boolean {
   const lower = msg.toLowerCase();
@@ -76,6 +57,13 @@ export interface DataImportSettingsPageProps {
   onDeleteKeyEvent: (id: number) => void;
   onImportSuggestedKeyEvents: () => void;
   onClearKeyEvents: () => void;
+  monthlyReports: MonthlyReportRow[];
+  payoutReports: PayoutReportRow[];
+  onArchiveExport: () => void;
+  onArchiveImport: (archive: ArchiveExport) => Promise<void>;
+  onDeleteAllData: () => Promise<void>;
+  archiveMessage: string | null;
+  onArchiveError: (message: string | null) => void;
 }
 
 export default function DataImportSettingsPage({
@@ -101,9 +89,19 @@ export default function DataImportSettingsPage({
   onDeleteKeyEvent,
   onImportSuggestedKeyEvents,
   onClearKeyEvents,
+  monthlyReports: _monthlyReports,
+  payoutReports: _payoutReports,
+  onArchiveExport,
+  onArchiveImport,
+  onDeleteAllData,
+  archiveMessage,
+  onArchiveError,
 }: DataImportSettingsPageProps) {
-  const [openSection, setOpenSection] = useState<string | null>('csv');
-  const toggle = (id: string) => setOpenSection((prev) => (prev === id ? null : id));
+  const [activeTab, setActiveTab] = useState<DataImportTab>('daily-sales');
+  const [archiveFileInputKey, setArchiveFileInputKey] = useState(0);
+  const archiveFileInputRef = useRef<HTMLInputElement>(null);
+  const [showDeleteAllConfirm, setShowDeleteAllConfirm] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
   const [keyEventForm, setKeyEventForm] = useState({ startDate: '', endDate: '', name: '' });
   const [editingKeyEventId, setEditingKeyEventId] = useState<number | null>(null);
@@ -170,24 +168,6 @@ export default function DataImportSettingsPage({
 
   return (
     <div className="data-import-settings-page">
-      <div className="data-import-settings-nav">
-        <Link
-          to="/"
-          className="data-import-settings-back-link"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 'var(--spacing-xs)',
-            color: 'var(--color-primary)',
-            textDecoration: 'none',
-            fontWeight: 500,
-          }}
-        >
-          <HiArrowLeft />
-          Back to dashboard
-        </Link>
-      </div>
-
       <header className="data-import-settings-header">
         <h2 className="data-import-settings-title">Data Import &amp; Settings</h2>
         <p className="data-import-settings-note">
@@ -195,173 +175,256 @@ export default function DataImportSettingsPage({
         </p>
       </header>
 
+      <div className="data-import-tabs" role="tablist" aria-label="Data import sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'daily-sales'}
+          aria-controls="panel-daily-sales"
+          id="tab-daily-sales"
+          className={`data-import-tab ${activeTab === 'daily-sales' ? 'data-import-tab--active' : ''}`}
+          onClick={() => setActiveTab('daily-sales')}
+        >
+          Daily sales
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'monthly-report'}
+          aria-controls="panel-monthly-report"
+          id="tab-monthly-report"
+          className={`data-import-tab ${activeTab === 'monthly-report' ? 'data-import-tab--active' : ''}`}
+          onClick={() => setActiveTab('monthly-report')}
+        >
+          Monthly report
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'payout-report'}
+          aria-controls="panel-payout-report"
+          id="tab-payout-report"
+          className={`data-import-tab ${activeTab === 'payout-report' ? 'data-import-tab--active' : ''}`}
+          onClick={() => setActiveTab('payout-report')}
+        >
+          Payout report
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'key-events'}
+          aria-controls="panel-key-events"
+          id="tab-key-events"
+          className={`data-import-tab ${activeTab === 'key-events' ? 'data-import-tab--active' : ''}`}
+          onClick={() => setActiveTab('key-events')}
+        >
+          Key events
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'archive'}
+          aria-controls="panel-archive"
+          id="tab-archive"
+          className={`data-import-tab ${activeTab === 'archive' ? 'data-import-tab--active' : ''}`}
+          onClick={() => setActiveTab('archive')}
+        >
+          Archive
+        </button>
+      </div>
+
       {importProgress && (
         <div className="import-progress-info" style={{ marginBottom: 'var(--spacing-lg)' }}>
           Processing {importProgress.current} of {importProgress.total} files...
         </div>
       )}
 
-      <section className="data-import-settings-import card">
-        <h3 className="data-import-settings-section-title">Import sources</h3>
-        <div className="data-import-settings-accordions">
-          <AccordionSection
-            title="October 2024 - Today"
-            subtitle="CSV import"
-            expanded={openSection === 'csv'}
-            onToggle={() => toggle('csv')}
-          >
-            <div className="accordion-source-hint">
-              <p className="accordion-source-text">
-                Export the Sales report as CSV from the Fab analytics portal, then upload the file(s) below.
-              </p>
-              <a
-                className="accordion-source-link"
-                href="https://www.fab.com/portal/analytics/reports/sales"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open Sales report
-                <HiExternalLink />
-              </a>
-            </div>
-            {csvStats && (
-              <div className="accordion-stats">
-                <div className="accordion-stats-inner">
+      {activeTab === 'daily-sales' && (
+        <div
+          id="panel-daily-sales"
+          role="tabpanel"
+          aria-labelledby="tab-daily-sales"
+          className="data-import-tab-panel card"
+        >
+          <h3 className="data-import-settings-section-title">CSV import</h3>
+          <div className="accordion-source-hint">
+            <p className="accordion-source-text">
+              Export the Sales report as CSV from the Fab analytics portal, then upload the file(s) below.
+            </p>
+            <a
+              className="accordion-source-link"
+              href="https://www.fab.com/portal/analytics/reports/sales"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open Sales report
+              <HiExternalLink />
+            </a>
+          </div>
+          {csvStats && (
+            <div className="accordion-stats">
+              <div className="accordion-stats-inner">
+                <span className="accordion-stats-line">
+                  <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                  Rows: {csvStats.rows.toLocaleString()}
+                </span>
+                {csvStats.firstDate != null && csvStats.lastDate != null && (
                   <span className="accordion-stats-line">
-                    <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
-                    Rows: {csvStats.rows.toLocaleString()}
+                    <HiCalendar style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                    First date: {csvStats.firstDate} · Last date: {csvStats.lastDate}
                   </span>
-                  {csvStats.firstDate != null && csvStats.lastDate != null && (
-                    <span className="accordion-stats-line">
-                      <HiCalendar style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
-                      First date: {csvStats.firstDate} · Last date: {csvStats.lastDate}
-                    </span>
-                  )}
-                </div>
-                <button type="button" className="accordion-clear-btn" onClick={onClearCsv}>
-                  Clear data
-                </button>
+                )}
               </div>
-            )}
-            <CSVUploader onImportComplete={onCsvImport} onProgress={onProgress} />
-            {importResult.csv && (
-              <div
-                className={
-                  isErrorMessage(importResult.csv)
-                    ? 'import-notification import-notification--error'
-                    : 'import-notification import-notification--success'
-                }
-              >
-                {importResult.csv}
-              </div>
-            )}
-          </AccordionSection>
-
-          <AccordionSection
-            title="March 2023 — December 2024"
-            subtitle="Paste import (Detailed Monthly Report)"
-            expanded={openSection === 'monthly'}
-            onToggle={() => toggle('monthly')}
-          >
-            <div className="accordion-source-hint">
-              <p className="accordion-source-text">
-                Copy the full table from the Detailed Monthly Report for each month, then paste into the matching month
-                card below.
-              </p>
-              <a
-                className="accordion-source-link"
-                href="https://www.fab.com/portal/analytics/reports/monthly"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open Monthly report
-                <HiExternalLink />
-              </a>
+              <button type="button" className="accordion-clear-btn" onClick={onClearCsv}>
+                Clear data
+              </button>
             </div>
-            {monthlyStats && (
-              <div className="accordion-stats">
-                <div className="accordion-stats-inner">
-                  <span className="accordion-stats-line">
-                    <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
-                    Rows: {monthlyStats.rows.toLocaleString()}
-                  </span>
-                </div>
-                <button type="button" className="accordion-clear-btn" onClick={onClearMonthly}>
-                  Clear data
-                </button>
-              </div>
-            )}
-            <MonthlyImportGrid importedPeriods={importedMonthlyPeriods} onImport={onMonthlyImport} />
-            {importResult.monthly && (
-              <div
-                className={
-                  isErrorMessage(importResult.monthly)
-                    ? 'import-notification import-notification--error'
-                    : 'import-notification import-notification--success'
-                }
-              >
-                {importResult.monthly}
-              </div>
-            )}
-          </AccordionSection>
-
-          <AccordionSection
-            title="Monthly Payout report"
-            subtitle="Used for: Monthly sales data analysis."
-            expanded={openSection === 'payout'}
-            onToggle={() => toggle('payout')}
-          >
-            <div className="accordion-source-hint">
-              <p className="accordion-source-text">
-                Copy the full payout table from the Fab analytics portal, then paste into the area below.
-              </p>
-              <a
-                className="accordion-source-link"
-                href="https://www.fab.com/portal/analytics/reports/payouts"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open Payouts report
-                <HiExternalLink />
-              </a>
+          )}
+          <CSVUploader onImportComplete={onCsvImport} onProgress={onProgress} />
+          {importResult.csv && (
+            <div
+              className={
+                isErrorMessage(importResult.csv)
+                  ? 'import-notification import-notification--error'
+                  : 'import-notification import-notification--success'
+              }
+            >
+              {importResult.csv}
             </div>
-            {payoutStats && (
-              <div className="accordion-stats">
-                <div className="accordion-stats-inner">
-                  <span className="accordion-stats-line">
-                    <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
-                    Rows: {payoutStats.rows.toLocaleString()}
-                  </span>
-                  {payoutStats.firstMonth != null && payoutStats.lastMonth != null && (
-                    <span className="accordion-stats-line">
-                      <HiCalendar style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
-                      First month: {formatPeriod(payoutStats.firstMonth)} · Last month:{' '}
-                      {formatPeriod(payoutStats.lastMonth)}
-                    </span>
-                  )}
-                </div>
-                <button type="button" className="accordion-clear-btn" onClick={onClearPayout}>
-                  Clear data
-                </button>
-              </div>
-            )}
-            <PasteImporter label="payout" parse={parsePayoutReport} onImportComplete={onPayoutImport} />
-            {importResult.payout && (
-              <div
-                className={
-                  isErrorMessage(importResult.payout)
-                    ? 'import-notification import-notification--error'
-                    : 'import-notification import-notification--success'
-                }
-              >
-                {importResult.payout}
-              </div>
-            )}
-          </AccordionSection>
+          )}
+          {dailySales.length > 0 && (
+            <div style={{ marginTop: 'var(--spacing-xl)' }}>
+              <DataTable data={dailySales} title="Daily Sales" />
+            </div>
+          )}
         </div>
-      </section>
+      )}
 
-      <section className="key-events-section card">
+      {activeTab === 'monthly-report' && (
+        <div
+          id="panel-monthly-report"
+          role="tabpanel"
+          aria-labelledby="tab-monthly-report"
+          className="data-import-tab-panel card"
+        >
+          <h3 className="data-import-settings-section-title">Clipboard import (Detailed Monthly Report)</h3>
+          <div className="accordion-source-hint">
+            <p className="accordion-source-text">
+              Copy the full table from the Detailed Monthly Report for each month, then paste into the matching month
+              card below.
+            </p>
+            <a
+              className="accordion-source-link"
+              href="https://www.fab.com/portal/analytics/reports/monthly"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open Monthly report
+              <HiExternalLink />
+            </a>
+          </div>
+          {monthlyStats && (
+            <div className="accordion-stats">
+              <div className="accordion-stats-inner">
+                <span className="accordion-stats-line">
+                  <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                  Rows: {monthlyStats.rows.toLocaleString()}
+                </span>
+              </div>
+              <button type="button" className="accordion-clear-btn" onClick={onClearMonthly}>
+                Clear data
+              </button>
+            </div>
+          )}
+          <MonthlyImportGrid importedPeriods={importedMonthlyPeriods} onImport={onMonthlyImport} />
+          {importResult.monthly && (
+            <div
+              className={
+                isErrorMessage(importResult.monthly)
+                  ? 'import-notification import-notification--error'
+                  : 'import-notification import-notification--success'
+              }
+            >
+              {importResult.monthly}
+            </div>
+          )}
+          {monthlyDisplay.length > 0 && (
+            <div style={{ marginTop: 'var(--spacing-xl)' }}>
+              <DataTable data={monthlyDisplay} title="Monthly Reports" />
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'payout-report' && (
+        <div
+          id="panel-payout-report"
+          role="tabpanel"
+          aria-labelledby="tab-payout-report"
+          className="data-import-tab-panel card"
+        >
+          <h3 className="data-import-settings-section-title">Clipboard import (Payout report)</h3>
+          <div className="accordion-source-hint">
+            <p className="accordion-source-text">
+              Copy the full payout table from the Fab analytics portal, then paste into the area below.
+            </p>
+            <a
+              className="accordion-source-link"
+              href="https://www.fab.com/portal/analytics/reports/payouts"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open Payouts report
+              <HiExternalLink />
+            </a>
+          </div>
+          {payoutStats && (
+            <div className="accordion-stats">
+              <div className="accordion-stats-inner">
+                <span className="accordion-stats-line">
+                  <HiViewGrid style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                  Rows: {payoutStats.rows.toLocaleString()}
+                </span>
+                {payoutStats.firstMonth != null && payoutStats.lastMonth != null && (
+                  <span className="accordion-stats-line">
+                    <HiCalendar style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+                    First month: {formatPeriod(payoutStats.firstMonth)} · Last month:{' '}
+                    {formatPeriod(payoutStats.lastMonth)}
+                  </span>
+                )}
+              </div>
+              <button type="button" className="accordion-clear-btn" onClick={onClearPayout}>
+                Clear data
+              </button>
+            </div>
+          )}
+          <PasteImporter label="payout" parse={parsePayoutReport} onImportComplete={onPayoutImport} />
+          {importResult.payout && (
+            <div
+              className={
+                isErrorMessage(importResult.payout)
+                  ? 'import-notification import-notification--error'
+                  : 'import-notification import-notification--success'
+              }
+            >
+              {importResult.payout}
+            </div>
+          )}
+          {payoutDisplay.length > 0 && (
+            <div style={{ marginTop: 'var(--spacing-xl)' }}>
+              <DataTable data={payoutDisplay} title="Payout Reports" />
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'key-events' && (
+        <div
+          id="panel-key-events"
+          role="tabpanel"
+          aria-labelledby="tab-key-events"
+          className="key-events-section card"
+        >
         <h3 className="data-import-settings-section-title">Key events</h3>
         <p className="accordion-source-text" style={{ marginBottom: 'var(--spacing-md)' }}>
           Key events are sitewide sales on Fab that may influence sales numbers. You can add custom events or import
@@ -554,33 +617,167 @@ export default function DataImportSettingsPage({
             </div>
           )}
         </div>
-      </section>
+        </div>
+      )}
 
-      <section className="data-import-settings-raw">
-        <h3 className="data-import-settings-section-title">Raw imported data</h3>
-        {dailySales.length > 0 && (
-          <div className="card" style={{ marginBottom: 'var(--spacing-lg)' }}>
-            <DataTable data={dailySales} title="Daily Sales (CSV)" />
-          </div>
-        )}
-        {monthlyDisplay.length > 0 && (
-          <div className="card" style={{ marginBottom: 'var(--spacing-lg)' }}>
-            <DataTable data={monthlyDisplay} title="Monthly Reports" />
-          </div>
-        )}
-        {payoutDisplay.length > 0 && (
-          <div className="card" style={{ marginBottom: 'var(--spacing-lg)' }}>
-            <DataTable data={payoutDisplay} title="Payout Reports" />
-          </div>
-        )}
-        {dailySales.length === 0 && monthlyDisplay.length === 0 && payoutDisplay.length === 0 && (
-          <div className="card">
-            <div className="empty-state">
-              <p>No raw data yet. Use the import sections above to add data.</p>
+      {activeTab === 'archive' && (
+        <div
+          id="panel-archive"
+          role="tabpanel"
+          aria-labelledby="tab-archive"
+          className="data-import-tab-panel card"
+        >
+          <h3 className="data-import-settings-section-title">Backup &amp; restore</h3>
+          <p className="accordion-source-text" style={{ marginBottom: 'var(--spacing-lg)' }}>
+            All data is stored locally in your browser. Use this section to download a backup (JSON) or restore from a
+            previous backup. You can also permanently delete all data.
+          </p>
+
+          <div className="archive-actions">
+            <div className="archive-action-block">
+              <h4 className="key-events-subtitle">Export backup</h4>
+              <p className="accordion-source-text" style={{ marginBottom: 'var(--spacing-sm)' }}>
+                Download a single JSON file containing daily sales, monthly reports, payout reports, and key events.
+              </p>
+              <button type="button" className="key-events-btn key-events-btn--primary" onClick={onArchiveExport}>
+                <HiDownload style={{ marginRight: 'var(--spacing-xs)' }} />
+                Download backup (JSON)
+              </button>
+            </div>
+
+            <div className="archive-action-block">
+              <h4 className="key-events-subtitle">Import backup</h4>
+              <p className="accordion-source-text" style={{ marginBottom: 'var(--spacing-sm)' }}>
+                Restore from a previously exported JSON file. This will replace all current data.
+              </p>
+              <input
+                key={archiveFileInputKey}
+                ref={archiveFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="archive-file-input"
+                aria-hidden
+                style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  onArchiveError(null);
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    try {
+                      const raw = reader.result as string;
+                      const data = JSON.parse(raw) as unknown;
+                      if (
+                        data &&
+                        typeof data === 'object' &&
+                        'version' in data &&
+                        (data as ArchiveExport).version === 1
+                      ) {
+                        const archive = data as ArchiveExport;
+                        if (
+                          Array.isArray(archive.dailySales) &&
+                          Array.isArray(archive.monthlyReports) &&
+                          Array.isArray(archive.payoutReports) &&
+                          Array.isArray(archive.keyEvents)
+                        ) {
+                          onArchiveImport(archive)
+                            .then(() => setArchiveFileInputKey((k) => k + 1))
+                            .catch((err) => onArchiveError(err instanceof Error ? err.message : 'Restore failed'));
+                          return;
+                        }
+                      }
+                      onArchiveError('Invalid backup file: missing or invalid data.');
+                    } catch {
+                      onArchiveError('Invalid backup file: not valid JSON.');
+                    }
+                    setArchiveFileInputKey((k) => k + 1);
+                  };
+                  reader.readAsText(file);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className="key-events-btn"
+                onClick={() => archiveFileInputRef.current?.click()}
+              >
+                <HiUploadIcon style={{ marginRight: 'var(--spacing-xs)' }} />
+                Choose file to restore
+              </button>
+            </div>
+
+            <div className="archive-action-block archive-action-block--danger">
+              <h4 className="key-events-subtitle">Delete all data</h4>
+              <p className="accordion-source-text" style={{ marginBottom: 'var(--spacing-sm)' }}>
+                Permanently remove all daily sales, monthly reports, payout reports, and key events from this device. This
+                cannot be undone.
+              </p>
+              {!showDeleteAllConfirm ? (
+                <button
+                  type="button"
+                  className="key-events-btn key-events-btn--danger"
+                  onClick={() => setShowDeleteAllConfirm(true)}
+                >
+                  <HiExclamation style={{ marginRight: 'var(--spacing-xs)' }} />
+                  Delete all data
+                </button>
+              ) : (
+                <div className="archive-delete-confirm">
+                  <p className="archive-delete-warning">
+                    Type <strong>DELETE</strong> below to confirm. All data will be permanently removed.
+                  </p>
+                  <input
+                    type="text"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    placeholder="Type DELETE"
+                    className="archive-delete-input"
+                    aria-label="Type DELETE to confirm"
+                  />
+                  <div className="archive-delete-buttons">
+                    <button
+                      type="button"
+                      className="key-events-btn key-events-btn--danger"
+                      disabled={deleteConfirmText !== 'DELETE'}
+                      onClick={async () => {
+                        if (deleteConfirmText !== 'DELETE') return;
+                        await onDeleteAllData();
+                        setShowDeleteAllConfirm(false);
+                        setDeleteConfirmText('');
+                      }}
+                    >
+                      Permanently delete all data
+                    </button>
+                    <button
+                      type="button"
+                      className="key-events-btn"
+                      onClick={() => {
+                        setShowDeleteAllConfirm(false);
+                        setDeleteConfirmText('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
-        )}
-      </section>
+
+          {archiveMessage && (
+            <div
+              className={
+                isErrorMessage(archiveMessage)
+                  ? 'import-notification import-notification--error'
+                  : 'import-notification import-notification--success'
+              }
+              style={{ marginTop: 'var(--spacing-lg)' }}
+            >
+              {archiveMessage}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

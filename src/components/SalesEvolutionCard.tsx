@@ -2,25 +2,24 @@ import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import {
   BarChart,
   Bar,
-  Line,
   Area,
   AreaChart,
-  ComposedChart,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
   Brush,
 } from 'recharts';
 import {
   getSalesEvolutionSeries,
+  getMonthlySalesEvolutionSeries,
   aggregateSeriesByRange,
   getOverviewForBrush,
   type Granularity,
+  type SalesEvolutionPoint,
 } from '../utils/salesEvolution';
-import type { CSVRow } from '../types/csv';
+import type { CSVRow, MonthlyReportRow } from '../types/csv';
 
 /**
  * Convert HSV to RGB color values
@@ -183,13 +182,15 @@ function getAxisLabelParts(
 
 /** XAxis tick that shows day/range on first line and month on second line for weekly/daily */
 function AxisTickTwoLine(props: {
-  x?: number;
-  y?: number;
+  x?: number | string;
+  y?: number | string;
   payload?: { value?: string };
   granularity?: Granularity;
   chartData?: SalesEvolutionPoint[];
 }) {
   const { x = 0, y = 0, payload, granularity, chartData = [] } = props;
+  const xNum = typeof x === 'number' ? x : Number(x) || 0;
+  const yNum = typeof y === 'number' ? y : Number(y) || 0;
   const value = payload?.value ?? '';
   
   // For daily granularity, only show month on first day of each month
@@ -216,7 +217,7 @@ function AxisTickTwoLine(props: {
   
   const { line1, line2 } = getAxisLabelParts(String(value), granularity);
   return (
-    <g transform={`translate(${x},${y})`}>
+    <g transform={`translate(${xNum},${yNum})`}>
       <text textAnchor="middle" fill="var(--color-text-secondary)" fontSize={12}>
         <tspan x={0} dy={0}>{line1}</tspan>
         {line2 && shouldShowMonth ? <tspan x={0} dy="1.2em">{line2}</tspan> : null}
@@ -225,16 +226,23 @@ function AxisTickTwoLine(props: {
   );
 }
 
+export type SalesEvolutionSource = 'daily' | 'monthly';
+
 interface SalesEvolutionCardProps {
   dailySales: CSVRow[];
+  monthlyReports?: MonthlyReportRow[];
   privacyMask?: boolean;
 }
 
-export default function SalesEvolutionCard({ dailySales, privacyMask = false }: SalesEvolutionCardProps) {
-  const { series, assetKeys, assetDisplayNames, quantityData } = useMemo(
-    () => getSalesEvolutionSeries(dailySales),
-    [dailySales],
-  );
+export default function SalesEvolutionCard({ dailySales, monthlyReports = [], privacyMask = false }: SalesEvolutionCardProps) {
+  const [source, setSource] = useState<SalesEvolutionSource>('daily');
+
+  const { series, assetKeys, assetDisplayNames, quantityData } = useMemo(() => {
+    if (source === 'monthly') {
+      return getMonthlySalesEvolutionSeries(dailySales, monthlyReports);
+    }
+    return getSalesEvolutionSeries(dailySales);
+  }, [dailySales, monthlyReports, source]);
 
   // Generate dynamic color palette based on number of assets
   const chartColors = useMemo(
@@ -244,14 +252,16 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
 
   const [brushRange, setBrushRange] = useState<{ startIndex: number; endIndex: number } | null>(null);
 
+  const isMonthlySource = source === 'monthly';
   const visibleSlice = useMemo(() => {
+    if (isMonthlySource) return series;
     if (!brushRange || series.length === 0) return series;
     const start = Math.max(0, brushRange.startIndex);
     const end = Math.min(series.length - 1, Math.max(start, brushRange.endIndex));
     return series.slice(start, end + 1);
-  }, [series, brushRange]);
+  }, [series, brushRange, isMonthlySource]);
 
-  const { overviewData, overviewIndexRanges } = useMemo(
+  const { overviewIndexRanges } = useMemo(
     () => getOverviewForBrush(series, assetKeys),
     [series, assetKeys],
   );
@@ -294,16 +304,15 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
   /** Month dividers for the range selector overlay: positions (0–1) and 3-letter labels. */
   const monthDividers = useMemo(() => {
     if (overviewDataWithMa.length < 2) return [];
-    const weekToMonth = (weekKey: string): { label: string; key: string } => {
-      const m = weekKey.match(/^(\d{4})-W(\d{2})$/);
-      if (!m) return { label: '', key: '' };
-      const year = parseInt(m[1]!, 10);
-      const weekNum = parseInt(m[2]!, 10);
+    const weekToMonth = (weekKey: string): { label: string; key: string; year: number; month: number } => {
+      const match = weekKey.match(/^(\d{4})-W(\d{2})$/);
+      if (!match) return { label: '', key: '', year: 0, month: 0 };
+      const year = parseInt(match[1]!, 10);
+      const weekNum = parseInt(match[2]!, 10);
       const midDayOfYear = (weekNum - 1) * 7 + 4;
       const d = new Date(year, 0, midDayOfYear);
       const mon = d.toLocaleString('en-US', { month: 'short' });
-      const yr = String(d.getFullYear()).slice(2);
-      return { label: mon, year: d.getFullYear(), month: d.getMonth(), key: `${d.getFullYear()}-${String(d.getMonth()).padStart(2, '0')}` };
+      return { label: mon, year: d.getFullYear(), month: d.getMonth(), key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` };
     };
     const total = overviewDataWithMa.length;
     const dividers: { label: string; year: number | null; position: number }[] = [];
@@ -318,8 +327,9 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
     return dividers;
   }, [overviewDataWithMa]);
 
-  /** When brush is active, base granularity on number of overview (monthly) segments so the same range size keeps the same view when moving the selection. */
+  /** When brush is active, base granularity on number of overview (monthly) segments. When monthly source, always month. */
   const preferredGranularity = useMemo((): Granularity | undefined => {
+    if (isMonthlySource) return 'month';
     if (!brushRange || overviewIndexRanges.length === 0) return undefined;
     const start = brushRange.startIndex;
     const end = brushRange.endIndex;
@@ -332,7 +342,7 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
     if (count <= 4) return 'day';
     if (count <= 8) return 'week';
     return 'month';
-  }, [brushRange, overviewIndexRanges]);
+  }, [brushRange, overviewIndexRanges, isMonthlySource]);
 
   const { chartData: rawChartData, indexRanges, granularity } = useMemo(
     () => aggregateSeriesByRange(visibleSlice, assetKeys, preferredGranularity),
@@ -444,14 +454,11 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
   );
 
   const renderTooltipContent = useCallback(
-    (props: {
-      active?: boolean;
-      payload?: Array<{ name?: string; dataKey?: string; value?: number; color?: string }>;
-      label?: string;
-    }) => {
-      if (!props.active || !props.payload || !props.label) return null;
+    (props: unknown) => {
+      const { active, payload, label } = (props as { active?: boolean; payload?: Array<{ name?: string; dataKey?: string; value?: number; color?: string }>; label?: string }) ?? {};
+      if (!active || !payload || !label) return null;
       const payloadByKey = new Map<string, { name?: string; dataKey?: string; value?: number; color?: string }>();
-      for (const p of props.payload) {
+      for (const p of payload) {
         const key = p.dataKey ?? p.name ?? '';
         if (key && Number(p.value) > 0) payloadByKey.set(key, p);
       }
@@ -464,7 +471,7 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
         .map((key) => ({ key, p: payloadByKey.get(key)! }));
       
       // Calculate aggregated quantity for the tooltip date
-      const tooltipDate = String(props.label);
+      const tooltipDate = String(label);
       const quantitiesByAsset: Record<string, number> = {};
       
       // Find the date range in the original series that corresponds to this aggregated point
@@ -592,23 +599,51 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
     };
   }, [chartData]);
 
-  if (dailySales.length === 0) {
-    return (
-      <div className="card">
-        <h3 className="sales-evolution-title">Sales over time</h3>
-        <div className="empty-state">
-          <p>No daily sales data. Import daily sales to see evolution.</p>
-        </div>
-      </div>
-    );
-  }
+  const showEmptyState =
+    (source === 'daily' && dailySales.length === 0) ||
+    (series.length === 0 || assetKeys.length === 0);
+  const emptyMessage =
+    source === 'daily' && dailySales.length === 0
+      ? 'No daily sales data. Import daily sales to see evolution.'
+      : source === 'monthly'
+        ? 'No monthly data. Import daily sales or monthly reports to see evolution.'
+        : 'No sales evolution data. Ensure your daily sales have date and asset columns.';
 
-  if (series.length === 0 || assetKeys.length === 0) {
+  const dataSourceLabel = isMonthlySource
+    ? 'Data source: Monthly (monthly reports + daily aggregated by month)'
+    : 'Data source: Daily sales';
+
+  if (showEmptyState) {
     return (
-      <div className="card">
-        <h3 className="sales-evolution-title">Sales over time</h3>
+      <div className="card sales-evolution-card">
+        <div className="sales-evolution-header">
+          <div className="sales-evolution-header-row">
+            <h3 className="sales-evolution-title">Sales over time (by asset)</h3>
+            <div className="sales-evolution-source-tabs" role="tablist" aria-label="Chart data source">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={source === 'daily'}
+                className={`sales-evolution-source-tab ${source === 'daily' ? 'sales-evolution-source-tab--active' : ''}`}
+                onClick={() => setSource('daily')}
+              >
+                Daily
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={source === 'monthly'}
+                className={`sales-evolution-source-tab ${source === 'monthly' ? 'sales-evolution-source-tab--active' : ''}`}
+                onClick={() => setSource('monthly')}
+              >
+                Monthly
+              </button>
+            </div>
+          </div>
+          <span className="sales-evolution-source">{dataSourceLabel}</span>
+        </div>
         <div className="empty-state">
-          <p>No sales evolution data. Ensure your daily sales have date and asset columns.</p>
+          <p>{emptyMessage}</p>
         </div>
       </div>
     );
@@ -617,10 +652,33 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
   return (
     <div className="card sales-evolution-card">
       <div className="sales-evolution-header">
-        <h3 className="sales-evolution-title">Sales over time (by asset)</h3>
-        <span className="sales-evolution-source">Data source: Daily sales</span>
+        <div className="sales-evolution-header-row">
+          <h3 className="sales-evolution-title">Sales over time (by asset)</h3>
+          <div className="sales-evolution-source-tabs" role="tablist" aria-label="Chart data source">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={source === 'daily'}
+              className={`sales-evolution-source-tab ${source === 'daily' ? 'sales-evolution-source-tab--active' : ''}`}
+              onClick={() => setSource('daily')}
+            >
+              Daily
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={source === 'monthly'}
+              className={`sales-evolution-source-tab ${source === 'monthly' ? 'sales-evolution-source-tab--active' : ''}`}
+              onClick={() => setSource('monthly')}
+            >
+              Monthly
+            </button>
+          </div>
+        </div>
+        <span className="sales-evolution-source">{dataSourceLabel}</span>
       </div>
       <div className="sales-evolution-chart-wrap" ref={chartWrapRef}>
+        {!isMonthlySource && (
         <div
           className="sales-evolution-range-selector"
           style={chartLeftOffset > 0 ? { marginLeft: chartLeftOffset, width: `calc(100% - ${chartLeftOffset}px)` } : undefined}
@@ -696,6 +754,7 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
             </ResponsiveContainer>
           </div>
         </div>
+        )}
         <ResponsiveContainer width="100%" height={300}>
           <BarChart
             data={chartData}
@@ -737,7 +796,7 @@ export default function SalesEvolutionCard({ dailySales, privacyMask = false }: 
             return {
               value: assetDisplayNames[key] ?? key,
               dataKey: key,
-              color: chartColors[assetIndex],
+              color: chartColors[assetIndex] ?? 'var(--color-primary)',
             };
           }) })}
         </div>

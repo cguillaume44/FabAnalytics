@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type { DailySaleRow, MonthlyReportRow, PayoutReportRow, CSVRow } from '../types/csv';
 import type { KeyEvent } from '../types/keyEvents';
+import type { ArchiveExport } from '../types/archive';
 
 class FabAnalyticsDB extends Dexie {
   dailySales!: Table<DailySaleRow>;
@@ -146,6 +147,41 @@ export async function clearAllData(): Promise<void> {
   await db.monthlyReports.clear();
   await db.payoutReports.clear();
   await db.keyEvents.clear();
+}
+
+// --------------- Archive (full backup / restore) ---------------
+
+export async function importArchive(archive: ArchiveExport): Promise<void> {
+  await clearAllData();
+
+  if (archive.dailySales.length > 0) {
+    const toAdd: DailySaleRow[] = archive.dailySales.map((data) => ({ data }));
+    await db.dailySales.bulkAdd(toAdd);
+  }
+
+  if (archive.monthlyReports.length > 0) {
+    const byPeriod = new Map<string, MonthlyReportRow[]>();
+    for (const row of archive.monthlyReports) {
+      const period = row.period ?? '';
+      if (!byPeriod.has(period)) byPeriod.set(period, []);
+      byPeriod.get(period)!.push(row);
+    }
+    for (const [period, rows] of byPeriod) {
+      await db.monthlyReports.bulkAdd(rows.map((r) => ({ ...r, period })));
+    }
+  }
+
+  if (archive.payoutReports.length > 0) {
+    await db.payoutReports.bulkAdd(archive.payoutReports);
+  }
+
+  for (const event of archive.keyEvents) {
+    await db.keyEvents.add({
+      ...event,
+      enabled: event.enabled ?? true,
+      visibleOnGraph: event.visibleOnGraph !== false,
+    } as KeyEvent);
+  }
 }
 
 // --------------- Key Events ---------------
