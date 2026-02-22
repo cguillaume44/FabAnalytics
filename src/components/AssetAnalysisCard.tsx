@@ -3,6 +3,7 @@ import {
   ComposedChart,
   Bar,
   Line,
+  BarChart,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -14,6 +15,9 @@ import { getCatalogLeaderboard } from '../utils/catalogAnalysis';
 import {
   getDailyVolumePriceSeries,
   getPriceKPIs,
+  getUnitsPerMonthKPI,
+  getSaleEveryXDaysKPI,
+  getPriceDistribution,
   type DailyVolumePricePoint,
 } from '../utils/assetAnalysis';
 import type { CSVRow, MonthlyReportRow } from '../types/csv';
@@ -104,6 +108,21 @@ export default function AssetAnalysisCard({
 
   const priceKPIs = useMemo(
     () => getPriceKPIs(dailySales, monthlyReports, effectiveAsset),
+    [dailySales, monthlyReports, effectiveAsset],
+  );
+
+  const unitsPerMonthKPI = useMemo(
+    () => getUnitsPerMonthKPI(dailySales, monthlyReports, effectiveAsset),
+    [dailySales, monthlyReports, effectiveAsset],
+  );
+
+  const saleEveryXDaysKPI = useMemo(
+    () => getSaleEveryXDaysKPI(dailySales, monthlyReports, effectiveAsset),
+    [dailySales, monthlyReports, effectiveAsset],
+  );
+
+  const priceDistribution = useMemo(
+    () => getPriceDistribution(dailySales, monthlyReports, effectiveAsset),
     [dailySales, monthlyReports, effectiveAsset],
   );
 
@@ -315,6 +334,33 @@ export default function AssetAnalysisCard({
                   )}
                 </ComposedChart>
               </ResponsiveContainer>
+              {(unitsPerMonthKPI != null || saleEveryXDaysKPI != null) && (
+                <div className="asset-analysis-volume-kpis">
+                  {unitsPerMonthKPI != null && (
+                    <div className="asset-analysis-kpi-card">
+                      <span className="asset-analysis-kpi-label">Units per month on average</span>
+                      <span className="asset-analysis-kpi-value">
+                        {unitsPerMonthKPI.unitsPerMonth.toLocaleString(undefined, {
+                          maximumFractionDigits: 1,
+                          minimumFractionDigits: 0,
+                        })}
+                      </span>
+                    </div>
+                  )}
+                  {saleEveryXDaysKPI != null && (
+                    <div className="asset-analysis-kpi-card">
+                      <span className="asset-analysis-kpi-label">Sale every:</span>
+                      <span className="asset-analysis-kpi-value">
+                        {saleEveryXDaysKPI.saleEveryDays.toLocaleString(undefined, {
+                          maximumFractionDigits: 1,
+                          minimumFractionDigits: 1,
+                        })}{' '}
+                        days
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </>
@@ -360,6 +406,62 @@ export default function AssetAnalysisCard({
                   </span>
                 </div>
               </div>
+              {priceDistribution.length > 0 && (
+                <div className="asset-analysis-histogram-wrap">
+                  <h4 className="asset-analysis-histogram-title">Price distribution</h4>
+                  <ResponsiveContainer width="100%" height={280}>
+                    <BarChart
+                      data={priceDistribution}
+                      margin={{ top: 8, right: 16, left: 0, bottom: 56 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+                      <XAxis
+                        dataKey="bucketLabel"
+                        stroke="var(--color-text-tertiary)"
+                        tick={{ fill: 'var(--color-text-secondary)', fontSize: 10 }}
+                        interval={0}
+                        angle={-45}
+                        textAnchor="end"
+                        height={56}
+                        tickMargin={8}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        stroke="var(--color-text-tertiary)"
+                        tick={{ fill: 'var(--color-text-secondary)', fontSize: 11 }}
+                      />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.[0]) return null;
+                          const d = payload[0].payload;
+                          return (
+                            <div
+                              className="recharts-default-tooltip"
+                              style={{
+                                padding: '6px 10px',
+                                background: 'var(--color-bg-secondary)',
+                                border: '1px solid var(--color-border)',
+                                borderRadius: 'var(--radius-md)',
+                              }}
+                            >
+                              <div style={{ fontWeight: 600 }}>{d.bucketLabel}</div>
+                              <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
+                                {d.count} unit{d.count !== 1 ? 's' : ''} sold
+                              </div>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Bar
+                        dataKey="count"
+                        name="Units sold"
+                        fill="var(--color-primary)"
+                        radius={[2, 2, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
               <div className="asset-analysis-licence-table-wrap">
                 <table className="asset-analysis-licence-table" aria-label="Price by licence">
                   <thead>

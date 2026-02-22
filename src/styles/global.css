@@ -1942,6 +1942,25 @@ body {
   margin-bottom: var(--spacing-md);
 }
 
+.asset-analysis-volume-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-md);
+  margin-top: var(--spacing-md);
+}
+
+.asset-analysis-histogram-wrap {
+  margin-top: var(--spacing-lg);
+  margin-bottom: var(--spacing-lg);
+}
+
+.asset-analysis-histogram-title {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0 0 var(--spacing-sm) 0;
+}
+
 .asset-analysis-key-events-legend {
   display: flex;
   flex-wrap: wrap;

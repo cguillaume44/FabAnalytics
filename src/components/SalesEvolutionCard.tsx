@@ -4,6 +4,7 @@ import {
   Bar,
   Area,
   AreaChart,
+  ReferenceArea,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -20,6 +21,7 @@ import {
   type SalesEvolutionPoint,
 } from '../utils/salesEvolution';
 import type { CSVRow, MonthlyReportRow } from '../types/csv';
+import type { KeyEvent } from '../types/keyEvents';
 
 /**
  * Convert HSV to RGB color values
@@ -231,10 +233,16 @@ export type SalesEvolutionSource = 'daily' | 'monthly';
 interface SalesEvolutionCardProps {
   dailySales: CSVRow[];
   monthlyReports?: MonthlyReportRow[];
+  keyEvents?: KeyEvent[];
   privacyMask?: boolean;
 }
 
-export default function SalesEvolutionCard({ dailySales, monthlyReports = [], privacyMask = false }: SalesEvolutionCardProps) {
+export default function SalesEvolutionCard({
+  dailySales,
+  monthlyReports = [],
+  keyEvents = [],
+  privacyMask = false,
+}: SalesEvolutionCardProps) {
   const [source, setSource] = useState<SalesEvolutionSource>('daily');
 
   const { series, assetKeys, assetDisplayNames, quantityData } = useMemo(() => {
@@ -400,6 +408,34 @@ export default function SalesEvolutionCard({ dailySales, monthlyReports = [], pr
       }),
     [rawChartData, assetKeys],
   );
+
+  const keyEventAreas = useMemo(() => {
+    if (granularity !== 'day' || chartData.length === 0 || keyEvents.length === 0) return [];
+    const firstDate = String(chartData[0]?.date ?? '');
+    const lastDate = String(chartData[chartData.length - 1]?.date ?? '');
+    if (!firstDate || !lastDate) return [];
+
+    return keyEvents
+      .filter((e) => e.visibleOnGraph !== false)
+      .map((event) => {
+        const startDate = event.startDate?.trim();
+        const endDate = event.endDate?.trim() ? event.endDate.trim() : startDate;
+        const name = event.name?.trim();
+        if (!startDate || !endDate || !name) return null;
+        if (endDate < firstDate || startDate > lastDate) return null;
+        const boundedStart = startDate < firstDate ? firstDate : startDate;
+        const boundedEnd = endDate > lastDate ? lastDate : endDate;
+        if (boundedStart > boundedEnd) return null;
+        return {
+          key: `${event.id ?? name}-${startDate}-${endDate}`,
+          name,
+          x1: boundedStart,
+          x2: boundedEnd,
+        };
+      })
+      .filter((event): event is { key: string; name: string; x1: string; x2: string } => event !== null)
+      .sort((a, b) => a.x1.localeCompare(b.x1) || a.x2.localeCompare(b.x2));
+  }, [granularity, chartData, keyEvents]);
 
   /** Sort assets by total sales across all periods (descending: highest at bottom) */
   const sortedAssetKeys = useMemo(() => {
@@ -774,6 +810,25 @@ export default function SalesEvolutionCard({ dailySales, monthlyReports = [], pr
               stroke="var(--color-text-tertiary)"
               tick={{ fill: 'var(--color-text-secondary)', fontSize: 12 }}
             />
+            {keyEventAreas.map((eventArea) => (
+              <ReferenceArea
+                key={eventArea.key}
+                x1={eventArea.x1}
+                x2={eventArea.x2}
+                fill="var(--color-secondary)"
+                fillOpacity={0.12}
+                stroke="var(--color-secondary)"
+                strokeOpacity={0.45}
+                label={{
+                  value: eventArea.name,
+                  position: 'insideTop',
+                  dy: 6,
+                  fill: 'var(--color-text-secondary)',
+                  fontSize: 10,
+                  fontWeight: 600,
+                }}
+              />
+            ))}
             <Tooltip content={renderTooltipContent} />
             {sortedAssetKeys.map((dataKey) => {
               // Map sorted asset key back to original index for color

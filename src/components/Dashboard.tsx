@@ -42,6 +42,7 @@ export default function Dashboard({
       <SalesEvolutionCard
         dailySales={dailySales}
         monthlyReports={monthlyReports}
+        keyEvents={keyEvents}
         privacyMask={privacyMask}
       />
       <CatalogAnalysisCard

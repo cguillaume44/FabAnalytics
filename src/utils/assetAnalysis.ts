@@ -404,3 +404,238 @@ export function getPriceKPIs(
     },
   };
 }
+
+export interface UnitsPerMonthKPI {
+  unitsPerMonth: number;
+  totalUnits: number;
+  monthCount: number;
+}
+
+/**
+ * Units per month on average for the selected asset (daily + monthly).
+ * Month count = months between first and last sale (inclusive).
+ */
+export function getUnitsPerMonthKPI(
+  dailySales: CSVRow[],
+  monthlyReports: MonthlyReportRow[],
+  selectedAssetName: string,
+): UnitsPerMonthKPI | null {
+  const dailyRows = filterDailySalesByAsset(dailySales, selectedAssetName);
+  const monthlyRows = filterMonthlyReportsByAsset(
+    monthlyReports,
+    selectedAssetName,
+  );
+  if (dailyRows.length === 0 && monthlyRows.length === 0) return null;
+
+  const periodCol =
+    dailyRows[0] &&
+    (findColumn(dailyRows[0], PERIOD_KEYS) ?? findPeriodColumnFallback(dailyRows[0]));
+  const qtyCol = dailyRows[0] ? findColumn(dailyRows[0], QUANTITY_KEYS) : null;
+
+  let totalUnits = 0;
+  const dailyDates: string[] = [];
+  let firstDate: string | null = null;
+  let lastDate: string | null = null;
+
+  for (const row of dailyRows) {
+    const qty = qtyCol ? parseNum(row[qtyCol] ?? '') : 0;
+    if (qty > 0) totalUnits += qty;
+    const dateRaw =
+      periodCol && row[periodCol]
+        ? parseDateToYYYYMMDD(row[periodCol] ?? '')
+        : null;
+    if (dateRaw) {
+      dailyDates.push(dateRaw);
+      if (!firstDate || dateRaw < firstDate) firstDate = dateRaw;
+      if (!lastDate || dateRaw > lastDate) lastDate = dateRaw;
+    }
+  }
+
+  const monthlyPeriods: string[] = [];
+  for (const row of monthlyRows) {
+    const qty = row.netUnitSold ?? 0;
+    if (qty > 0) {
+      totalUnits += qty;
+      const period = (row.period ?? '').trim();
+      if (/^\d{4}-\d{2}$/.test(period)) {
+        monthlyPeriods.push(period);
+        const firstOfMonth = `${period}-01`;
+        const lastOfMonth = getLastDayOfMonth(period);
+        if (!firstDate || firstOfMonth < firstDate) firstDate = firstOfMonth;
+        if (!lastDate || lastOfMonth > lastDate) lastDate = lastOfMonth;
+      }
+    }
+  }
+
+  if (totalUnits === 0 || !firstDate || !lastDate) return null;
+
+  const monthCount = getMonthCountBetween(firstDate, lastDate);
+  if (monthCount < 1) return { unitsPerMonth: totalUnits, totalUnits, monthCount: 1 };
+
+  return {
+    unitsPerMonth: totalUnits / monthCount,
+    totalUnits,
+    monthCount,
+  };
+}
+
+function getLastDayOfMonth(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  const lastDay = new Date(y!, m!, 0).getDate();
+  return `${ym}-${String(lastDay).padStart(2, '0')}`;
+}
+
+function getMonthCountBetween(firstDate: string, lastDate: string): number {
+  const [y1, m1] = firstDate.slice(0, 7).split('-').map(Number);
+  const [y2, m2] = lastDate.slice(0, 7).split('-').map(Number);
+  return (y2! - y1!) * 12 + (m2! - m1!) + 1;
+}
+
+export interface SaleEveryXDaysKPI {
+  saleEveryDays: number;
+  firstSaleDate: string;
+  lastSaleDate: string;
+  sellingDaysCount: number;
+}
+
+/**
+ * Sale every X.X days: (lastSaleDate - firstSaleDate in days) / sellingDaysCount.
+ * First/last sale from daily or monthly (earliest of both, latest of both).
+ * Selling days = distinct dates with at least one sale (from daily data only; monthly has no day granularity).
+ */
+export function getSaleEveryXDaysKPI(
+  dailySales: CSVRow[],
+  monthlyReports: MonthlyReportRow[],
+  selectedAssetName: string,
+): SaleEveryXDaysKPI | null {
+  const dailyRows = filterDailySalesByAsset(dailySales, selectedAssetName);
+  const monthlyRows = filterMonthlyReportsByAsset(
+    monthlyReports,
+    selectedAssetName,
+  );
+  if (dailyRows.length === 0 && monthlyRows.length === 0) return null;
+
+  const periodCol =
+    dailyRows[0] &&
+    (findColumn(dailyRows[0], PERIOD_KEYS) ?? findPeriodColumnFallback(dailyRows[0]));
+  const qtyCol = dailyRows[0] ? findColumn(dailyRows[0], QUANTITY_KEYS) : null;
+
+  const sellingDates = new Set<string>();
+  let firstDate: string | null = null;
+  let lastDate: string | null = null;
+
+  for (const row of dailyRows) {
+    const qty = qtyCol ? parseNum(row[qtyCol] ?? '') : 0;
+    const dateRaw =
+      periodCol && row[periodCol]
+        ? parseDateToYYYYMMDD(row[periodCol] ?? '')
+        : null;
+    if (dateRaw && qty > 0) {
+      sellingDates.add(dateRaw);
+      if (!firstDate || dateRaw < firstDate) firstDate = dateRaw;
+      if (!lastDate || dateRaw > lastDate) lastDate = dateRaw;
+    }
+  }
+
+  for (const row of monthlyRows) {
+    const qty = row.netUnitSold ?? 0;
+    const period = (row.period ?? '').trim();
+    if (qty > 0 && /^\d{4}-\d{2}$/.test(period)) {
+      const firstOfMonth = `${period}-01`;
+      const lastOfMonth = getLastDayOfMonth(period);
+      if (!firstDate || firstOfMonth < firstDate) firstDate = firstOfMonth;
+      if (!lastDate || lastOfMonth > lastDate) lastDate = lastOfMonth;
+    }
+  }
+
+  if (!firstDate || !lastDate) return null;
+  const sellingDaysCount = sellingDates.size || 1;
+  const totalDays =
+    (new Date(lastDate).getTime() - new Date(firstDate).getTime()) /
+      86400000 +
+    1;
+  const saleEveryDays = totalDays / sellingDaysCount;
+
+  return {
+    saleEveryDays,
+    firstSaleDate: firstDate,
+    lastSaleDate: lastDate,
+    sellingDaysCount,
+  };
+}
+
+export interface PriceDistributionBucket {
+  bucketLabel: string;
+  count: number;
+  min: number;
+  max: number;
+}
+
+const HISTOGRAM_BUCKET_COUNT = 10;
+
+/**
+ * Price distribution histogram data for the selected asset (daily + monthly, price > 0 and qty > 0).
+ */
+export function getPriceDistribution(
+  dailySales: CSVRow[],
+  monthlyReports: MonthlyReportRow[],
+  selectedAssetName: string,
+): PriceDistributionBucket[] {
+  const dailyRows = filterDailySalesByAsset(dailySales, selectedAssetName);
+  const monthlyRows = filterMonthlyReportsByAsset(
+    monthlyReports,
+    selectedAssetName,
+  );
+
+  const prices: number[] = [];
+  const firstDaily = dailyRows[0];
+  const qtyCol = firstDaily ? findColumn(firstDaily, QUANTITY_KEYS) : null;
+  const revCol = firstDaily ? findColumn(firstDaily, REVENUE_KEYS) : null;
+  const priceCol = firstDaily ? findColumn(firstDaily, PRICE_KEYS) : null;
+
+  for (const row of dailyRows) {
+    const qty = qtyCol ? parseNum(row[qtyCol!] ?? '') : 0;
+    const rev = revCol ? parseNum(row[revCol!] ?? '') : 0;
+    let price: number;
+    if (priceCol && (row[priceCol!] ?? '').trim() !== '') {
+      price = parseNum(row[priceCol!] ?? '');
+    } else {
+      price = qty > 0 ? rev / qty : 0;
+    }
+    if (price > 0 && qty > 0) {
+      for (let i = 0; i < qty; i++) prices.push(price);
+    }
+  }
+
+  for (const row of monthlyRows) {
+    const qty = row.netUnitSold ?? 0;
+    const price = row.basePrice ?? 0;
+    if (price > 0 && qty > 0) {
+      for (let i = 0; i < qty; i++) prices.push(price);
+    }
+  }
+
+  if (prices.length === 0) return [];
+
+  const minP = Math.min(...prices);
+  const maxP = Math.max(...prices);
+  const range = maxP - minP;
+  const bucketSize =
+    range > 0 ? Math.max(range / HISTOGRAM_BUCKET_COUNT, 0.01) : 0.01;
+
+  const buckets: PriceDistributionBucket[] = [];
+  for (let i = 0; i < HISTOGRAM_BUCKET_COUNT; i++) {
+    const min = minP + i * bucketSize;
+    const max = i === HISTOGRAM_BUCKET_COUNT - 1 ? maxP + 0.001 : minP + (i + 1) * bucketSize;
+    const count = prices.filter((p) => p >= min && p < max).length;
+    const labelMin = min < 1 ? min.toFixed(2) : min.toFixed(0);
+    const labelMax = max < 1 ? max.toFixed(2) : max.toFixed(0);
+    buckets.push({
+      bucketLabel: `$${labelMin}–$${labelMax}`,
+      count,
+      min,
+      max,
+    });
+  }
+  return buckets;
+}
