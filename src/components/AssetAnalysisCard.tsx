@@ -21,6 +21,22 @@ import {
   type DailyVolumePricePoint,
 } from '../utils/assetAnalysis';
 import type { CSVRow, MonthlyReportRow } from '../types/csv';
+import KPICard from './KPICard';
+
+const ASSET_FORMULA = {
+  unitsPerMonth:
+    'Average units sold per calendar month. Formula: total units ÷ number of months between first and last sale (inclusive).',
+  saleEveryDays:
+    'Average interval between days with at least one sale. Formula: (last sale date − first sale date + 1) days ÷ count of distinct days with sales (daily data only).',
+  mostPopularPrice:
+    'The price at which the most units were sold (mode of unit-weighted prices). Formula: price with max count of units.',
+  averagePrice:
+    'Average price per unit sold. Formula: sum of (price × quantity) over all rows ÷ total units.',
+  medianPrice:
+    'Middle value when all unit prices are sorted. Formula: median of the list of prices (one entry per unit sold).',
+  minMax: 'Lowest and highest price at which at least one unit was sold.',
+  distinctPrices: 'Number of unique price points at which this asset was sold.',
+} as const;
 
 export type AssetAnalysisTab = 'volume-price' | 'price-insights';
 
@@ -367,29 +383,23 @@ export default function AssetAnalysisCard({
                 </ComposedChart>
               </ResponsiveContainer>
               {(unitsPerMonthKPI != null || saleEveryXDaysKPI != null) && (
-                <div className="asset-analysis-volume-kpis">
+                <div className="asset-analysis-volume-kpis kpi-cards kpi-cards--compact">
                   {unitsPerMonthKPI != null && (
-                    <div className="asset-analysis-kpi-card">
-                      <span className="asset-analysis-kpi-label">Units per month on average</span>
-                      <span className="asset-analysis-kpi-value">
-                        {unitsPerMonthKPI.unitsPerMonth.toLocaleString(undefined, {
-                          maximumFractionDigits: 1,
-                          minimumFractionDigits: 0,
-                        })}
-                      </span>
-                    </div>
+                    <KPICard label="Units per month on average" formulaHelp={ASSET_FORMULA.unitsPerMonth}>
+                      {unitsPerMonthKPI.unitsPerMonth.toLocaleString(undefined, {
+                        maximumFractionDigits: 1,
+                        minimumFractionDigits: 0,
+                      })}
+                    </KPICard>
                   )}
                   {saleEveryXDaysKPI != null && (
-                    <div className="asset-analysis-kpi-card">
-                      <span className="asset-analysis-kpi-label">Sale every:</span>
-                      <span className="asset-analysis-kpi-value">
-                        {saleEveryXDaysKPI.saleEveryDays.toLocaleString(undefined, {
-                          maximumFractionDigits: 1,
-                          minimumFractionDigits: 1,
-                        })}{' '}
-                        days
-                      </span>
-                    </div>
+                    <KPICard label="Sale every" formulaHelp={ASSET_FORMULA.saleEveryDays}>
+                      {saleEveryXDaysKPI.saleEveryDays.toLocaleString(undefined, {
+                        maximumFractionDigits: 1,
+                        minimumFractionDigits: 1,
+                      })}{' '}
+                      days
+                    </KPICard>
                   )}
                 </div>
               )}
@@ -406,37 +416,22 @@ export default function AssetAnalysisCard({
             </div>
           ) : (
             <div className="asset-analysis-kpis">
-              <div className="asset-analysis-kpi-grid">
-                <div className="asset-analysis-kpi-card">
-                  <span className="asset-analysis-kpi-label">Most popular price</span>
-                  <span className="asset-analysis-kpi-value">
-                    {formatCurrency(priceKPIs!.mostPopularPrice, privacyMask)}
-                  </span>
-                </div>
-                <div className="asset-analysis-kpi-card">
-                  <span className="asset-analysis-kpi-label">Average price</span>
-                  <span className="asset-analysis-kpi-value">
-                    {formatCurrency(priceKPIs!.averagePrice, privacyMask)}
-                  </span>
-                </div>
-                <div className="asset-analysis-kpi-card">
-                  <span className="asset-analysis-kpi-label">Median price</span>
-                  <span className="asset-analysis-kpi-value">
-                    {formatCurrency(priceKPIs!.medianPrice, privacyMask)}
-                  </span>
-                </div>
-                <div className="asset-analysis-kpi-card">
-                  <span className="asset-analysis-kpi-label">Min / Max</span>
-                  <span className="asset-analysis-kpi-value">
-                    {formatCurrency(priceKPIs!.minPrice, privacyMask)} / {formatCurrency(priceKPIs!.maxPrice, privacyMask)}
-                  </span>
-                </div>
-                <div className="asset-analysis-kpi-card">
-                  <span className="asset-analysis-kpi-label">Distinct prices</span>
-                  <span className="asset-analysis-kpi-value">
-                    {priceKPIs!.distinctPrices}
-                  </span>
-                </div>
+              <div className="asset-analysis-kpi-grid kpi-cards kpi-cards--compact">
+                <KPICard label="Most popular price" formulaHelp={ASSET_FORMULA.mostPopularPrice}>
+                  {formatCurrency(priceKPIs!.mostPopularPrice, privacyMask)}
+                </KPICard>
+                <KPICard label="Average price" formulaHelp={ASSET_FORMULA.averagePrice}>
+                  {formatCurrency(priceKPIs!.averagePrice, privacyMask)}
+                </KPICard>
+                <KPICard label="Median price" formulaHelp={ASSET_FORMULA.medianPrice}>
+                  {formatCurrency(priceKPIs!.medianPrice, privacyMask)}
+                </KPICard>
+                <KPICard label="Min / Max" formulaHelp={ASSET_FORMULA.minMax}>
+                  {formatCurrency(priceKPIs!.minPrice, privacyMask)} / {formatCurrency(priceKPIs!.maxPrice, privacyMask)}
+                </KPICard>
+                <KPICard label="Distinct prices" formulaHelp={ASSET_FORMULA.distinctPrices}>
+                  {priceKPIs!.distinctPrices}
+                </KPICard>
               </div>
               {priceDistribution.length > 0 && (
                 <div className="asset-analysis-histogram-wrap">

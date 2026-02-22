@@ -306,7 +306,7 @@ export function getPriceKPIs(
     }
 
     if (price > 0 && qty > 0) {
-      allPrices.push(price);
+      for (let i = 0; i < qty; i++) allPrices.push(price);
       if (kind === 'personal') {
         byLicence.personal.priceSum += price * qty;
         byLicence.personal.units += qty;
@@ -326,7 +326,7 @@ export function getPriceKPIs(
     const kind = classifyLicence(row.license ?? '');
 
     if (price > 0 && qty > 0) {
-      allPrices.push(price);
+      for (let i = 0; i < qty; i++) allPrices.push(price);
       if (kind === 'personal') {
         byLicence.personal.priceSum += price * qty;
         byLicence.personal.units += qty;

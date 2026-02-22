@@ -2274,6 +2274,37 @@ body {
   color: var(--color-text-secondary);
 }
 
+/* KPI cards – compact variant (e.g. Asset analysis) */
+.kpi-cards--compact {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--spacing-md);
+  margin-top: var(--spacing-md);
+  padding-top: 0;
+  border-top: none;
+}
+
+.kpi-cards--compact .kpi-card {
+  padding: var(--spacing-md) var(--spacing-lg);
+  gap: var(--spacing-xs);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+
+.kpi-cards--compact .kpi-card-label {
+  font-size: var(--font-size-sm);
+}
+
+.kpi-cards--compact .kpi-card-amount {
+  font-size: var(--font-size-xl);
+  margin-top: var(--spacing-sm);
+}
+
+.kpi-cards--compact .kpi-card-help-btn {
+  width: 20px;
+  height: 20px;
+  font-size: var(--font-size-sm);
+}
+
 /* Sales evolution section */
 .sales-evolution-card {
   margin-top: var(--spacing-xl);
