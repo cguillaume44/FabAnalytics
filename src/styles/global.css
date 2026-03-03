@@ -2563,9 +2563,34 @@ body {
   color: var(--color-warning);
 }
 
+.seasonality-pies-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--spacing-xl);
+  margin-top: var(--spacing-md);
+}
+
+.seasonality-pie-year-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.seasonality-pie-year-title {
+  margin: 0 0 var(--spacing-sm);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
 .seasonality-pie-wrap {
   min-height: 320px;
   margin-top: var(--spacing-md);
+  width: 100%;
+}
+
+.seasonality-pies-grid .seasonality-pie-wrap {
+  margin-top: 0;
 }
 
 .seasonality-pie-wrap .recharts-pie-label-text {

@@ -25,8 +25,6 @@ const MONTH_COLORS = [
   '#6366F1', '#F97316', '#14B8A6', '#A855F7', '#EF4444', '#84CC16',
 ];
 
-const EMPTY_MONTH_COLOR = 'var(--color-border)';
-
 function formatUSD(n: number): string {
   if (n >= 1000) return `$${(n / 1000).toFixed(1)}k`;
   return `$${n.toFixed(0)}`;
@@ -63,11 +61,9 @@ export default function SeasonalityAnalysisCard({
 
   const [baseYear, setBaseYear] = useState(defaultBaseYear);
   const [compareYear, setCompareYear] = useState(defaultCompareYear);
-  const [pieYear, setPieYear] = useState(defaultBaseYear);
 
   const effectiveBaseYear = availableYears.includes(baseYear) ? baseYear : defaultBaseYear;
   const effectiveCompareYear = availableYears.includes(compareYear) ? compareYear : defaultCompareYear;
-  const effectivePieYear = availableYears.includes(pieYear) ? pieYear : defaultBaseYear;
 
   const yoyData = yoyViewBy === 'amount' ? monthlySalesData : monthlyUnitsData;
   const yoyRows = useMemo(
@@ -75,20 +71,22 @@ export default function SeasonalityAnalysisCard({
     [yoyData, effectiveBaseYear, effectiveCompareYear],
   );
 
-  const monthlyPieData = useMemo(() => {
-    const byMonth = getSalesByMonthForYear(monthlySalesData, effectivePieYear);
-    const total = byMonth.reduce((s, m) => s + m.sales, 0);
-    const emptyCount = byMonth.filter((m) => m.sales === 0).length;
-    const tinyShare = total > 0 && emptyCount > 0 ? total * 0.002 : 1;
-    return byMonth.map((m) => ({
-      name: m.monthName,
-      value: m.sales,
-      monthIndex: m.monthIndex,
-      hasSales: m.sales > 0,
-      displayValue: m.sales > 0 ? m.sales : tinyShare,
-      percent: total > 0 && m.sales > 0 ? (m.sales / total) * 100 : 0,
-    }));
-  }, [monthlySalesData, effectivePieYear]);
+  /** One pie dataset per available year; only months with sales (empty months hidden). */
+  const monthlyPieDataByYear = useMemo(() => {
+    return availableYears.map((year) => {
+      const byMonth = getSalesByMonthForYear(monthlySalesData, year);
+      const withSales = byMonth.filter((m) => m.sales > 0);
+      const total = withSales.reduce((s, m) => s + m.sales, 0);
+      const pieData = withSales.map((m) => ({
+        name: m.monthName,
+        value: m.sales,
+        monthIndex: m.monthIndex,
+        displayValue: m.sales,
+        percent: total > 0 ? (m.sales / total) * 100 : 0,
+      }));
+      return { year, pieData };
+    });
+  }, [monthlySalesData, availableYears]);
 
   const hasData = monthlySalesData.length > 0 && availableYears.length > 0;
 
@@ -266,76 +264,65 @@ export default function SeasonalityAnalysisCard({
 
       {activeTab === 'monthly' && (
         <div className="seasonality-monthly">
-          <div className="seasonality-monthly-controls">
-            <label className="seasonality-select-wrap">
-              <span className="seasonality-select-label">Year</span>
-              <select
-                value={effectivePieYear}
-                onChange={(e) => setPieYear(Number(e.target.value))}
-                className="seasonality-select"
-                aria-label="Year for monthly performance"
-              >
-                {availableYears.map((y) => (
-                  <option key={y} value={y}>{y}</option>
-                ))}
-              </select>
-            </label>
-          </div>
           <p className="seasonality-source">
             Sales share by month (daily sales + monthly reports). Months without sales appear as empty.
           </p>
-          <div className="seasonality-pie-wrap">
-            <ResponsiveContainer width="100%" height={320}>
-              <PieChart>
-                <Pie
-                  data={monthlyPieData}
-                  dataKey="displayValue"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  outerRadius="75%"
-                  label={(props: { name?: string; value?: number; hasSales?: boolean }) => {
-                    const name = props.name ?? '';
-                    const hasSales = 'hasSales' in props && props.hasSales;
-                    const value = props.value ?? 0;
-                    return hasSales ? `${name}: ${formatCurrency(value, privacyMask)}` : name;
-                  }}
-                >
-                  {monthlyPieData.map((entry) => (
-                    <Cell
-                      key={`cell-${entry.monthIndex}`}
-                      fill={entry.hasSales ? MONTH_COLORS[(entry.monthIndex - 1) % MONTH_COLORS.length] : EMPTY_MONTH_COLOR}
-                      stroke="var(--color-bg-secondary)"
-                      strokeWidth={2}
-                    />
-                  ))}
-                </Pie>
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.[0]) return null;
-                    const p = payload[0].payload;
-                    return (
-                      <div
-                        className="recharts-default-tooltip"
-                        style={{
-                          padding: '8px 12px',
-                          background: 'var(--color-bg-secondary)',
-                          border: '1px solid var(--color-border)',
-                          borderRadius: 'var(--radius-md)',
+          <div className="seasonality-pies-grid">
+            {monthlyPieDataByYear.map(({ year, pieData }) => (
+              <div key={year} className="seasonality-pie-year-block">
+                <h4 className="seasonality-pie-year-title">{year}</h4>
+                <div className="seasonality-pie-wrap">
+                  <ResponsiveContainer width="100%" height={320}>
+                    <PieChart>
+                      <Pie
+                        data={pieData}
+                        dataKey="displayValue"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        outerRadius="55%"
+                        label={(props: { name?: string; value?: number }) => {
+                          const name = props.name ?? '';
+                          const value = props.value ?? 0;
+                          return `${name}: ${formatCurrency(value, privacyMask)}`;
                         }}
                       >
-                        <p style={{ margin: 0, fontWeight: 600 }}>{p.name}</p>
-                        <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--color-text-tertiary)' }}>
-                          {p.hasSales
-                            ? `${formatCurrency(p.value, privacyMask)} (${(p.percent as number).toFixed(1)}%)`
-                            : 'No sales'}
-                        </p>
-                      </div>
-                    );
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+                        {pieData.map((entry) => (
+                          <Cell
+                            key={`cell-${year}-${entry.monthIndex}`}
+                            fill={MONTH_COLORS[(entry.monthIndex - 1) % MONTH_COLORS.length]}
+                            stroke="var(--color-bg-secondary)"
+                            strokeWidth={2}
+                          />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.[0]) return null;
+                          const p = payload[0].payload;
+                          return (
+                            <div
+                              className="recharts-default-tooltip"
+                              style={{
+                                padding: '8px 12px',
+                                background: 'var(--color-bg-secondary)',
+                                border: '1px solid var(--color-border)',
+                                borderRadius: 'var(--radius-md)',
+                              }}
+                            >
+                              <p style={{ margin: 0, fontWeight: 600 }}>{p.name}</p>
+                              <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--color-text-tertiary)' }}>
+                                {formatCurrency(p.value, privacyMask)} ({(p.percent as number).toFixed(1)}%)
+                              </p>
+                            </div>
+                          );
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
