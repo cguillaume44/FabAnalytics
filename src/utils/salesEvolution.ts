@@ -362,6 +362,51 @@ export function getSalesEvolutionSeries(
 }
 
 /**
+ * Aggregates daily sales by month (YYYY-MM). Returns a map of month key -> total revenue.
+ * Uses the same column detection as getSalesEvolutionSeries (period/date + revenue).
+ */
+export function getMonthlyRevenueFromDaily(dailySales: CSVRow[]): Map<string, number> {
+  const byMonth = new Map<string, number>();
+  let revCol: string | null = null;
+  let periodCol: string | null = null;
+  if (dailySales.length > 0 && dailySales[0]) {
+    revCol = findColumn(dailySales[0], REVENUE_KEYS);
+    periodCol =
+      findColumn(dailySales[0], PERIOD_KEYS) ?? findPeriodColumnFallback(dailySales[0]);
+  }
+  for (const row of dailySales) {
+    const dateRaw = periodCol && row[periodCol] ? parseDateToYYYYMMDD(row[periodCol] ?? '') : null;
+    if (!dateRaw) continue;
+    const month = dateRaw.slice(0, 7);
+    const rev = revCol ? parseNum(row[revCol] ?? '') : 0;
+    byMonth.set(month, (byMonth.get(month) ?? 0) + rev);
+  }
+  return byMonth;
+}
+
+/**
+ * Aggregates daily sales by month (YYYY-MM). Returns a map of month key -> total quantity (units).
+ */
+export function getMonthlyQuantityFromDaily(dailySales: CSVRow[]): Map<string, number> {
+  const byMonth = new Map<string, number>();
+  let qtyCol: string | null = null;
+  let periodCol: string | null = null;
+  if (dailySales.length > 0 && dailySales[0]) {
+    qtyCol = findColumn(dailySales[0], QUANTITY_KEYS);
+    periodCol =
+      findColumn(dailySales[0], PERIOD_KEYS) ?? findPeriodColumnFallback(dailySales[0]);
+  }
+  for (const row of dailySales) {
+    const dateRaw = periodCol && row[periodCol] ? parseDateToYYYYMMDD(row[periodCol] ?? '') : null;
+    if (!dateRaw) continue;
+    const month = dateRaw.slice(0, 7);
+    const qty = qtyCol ? parseNum(row[qtyCol] ?? '') : 0;
+    byMonth.set(month, (byMonth.get(month) ?? 0) + qty);
+  }
+  return byMonth;
+}
+
+/**
  * Builds monthly time-series for the Sales evolution chart from daily sales (aggregated by month)
  * and monthly reports. Each point has date (YYYY-MM) and one numeric key per asset.
  * Used when the user selects "Monthly" source; no daily/weekly zoom.

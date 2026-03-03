@@ -2461,3 +2461,115 @@ body {
   white-space: nowrap;
   user-select: none;
 }
+
+/* Seasonality analysis card */
+.seasonality-card {
+  margin-top: var(--spacing-xl);
+}
+
+.seasonality-source {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+  margin: 0 0 var(--spacing-md);
+}
+
+.seasonality-yoy-controls,
+.seasonality-monthly-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-sm);
+}
+
+.seasonality-compare-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  margin: 0;
+  font-size: var(--font-size-base);
+  color: var(--color-text-primary);
+}
+
+.seasonality-select-inline {
+  display: inline-block;
+  width: auto;
+  min-width: 5rem;
+}
+
+.seasonality-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.seasonality-select-label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.seasonality-select {
+  font-size: var(--font-size-sm);
+  font-family: var(--font-family);
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  cursor: pointer;
+}
+
+.seasonality-table-wrap {
+  overflow-x: auto;
+}
+
+.seasonality-yoy-chart-wrap {
+  margin-top: var(--spacing-xl);
+  min-height: 280px;
+}
+
+.seasonality-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.seasonality-table th,
+.seasonality-table td {
+  padding: var(--spacing-sm) var(--spacing-md);
+  text-align: left;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.seasonality-table th {
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.seasonality-table td {
+  color: var(--color-text-primary);
+}
+
+.seasonality-table td.seasonality-diff--up {
+  color: var(--color-success);
+}
+
+.seasonality-table td.seasonality-diff--down {
+  color: var(--color-danger);
+}
+
+.seasonality-table td.seasonality-diff--neutral {
+  color: var(--color-warning);
+}
+
+.seasonality-pie-wrap {
+  min-height: 320px;
+  margin-top: var(--spacing-md);
+}
+
+.seasonality-pie-wrap .recharts-pie-label-text {
+  fill: var(--color-text-secondary);
+  font-size: 11px;
+  font-family: var(--font-family);
+}

@@ -5,7 +5,7 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import Dashboard from './components/Dashboard';
 import DataImportSettingsPage from './components/DataImportSettingsPage';
-import { computeMonthlySales } from './utils/monthlySales';
+import { computeMonthlySales, computeMonthlySalesFromDailyAndMonthly, computeMonthlyUnitsFromDailyAndMonthly } from './utils/monthlySales';
 import {
   initDB,
   saveDailySales,
@@ -71,6 +71,14 @@ export default function App() {
   const monthlySalesData = useMemo(
     () => computeMonthlySales(dailySales, monthlyReports, payoutReports),
     [dailySales, monthlyReports, payoutReports],
+  );
+  const seasonalityMonthlyData = useMemo(
+    () => computeMonthlySalesFromDailyAndMonthly(dailySales, monthlyReports),
+    [dailySales, monthlyReports],
+  );
+  const seasonalityMonthlyUnitsData = useMemo(
+    () => computeMonthlyUnitsFromDailyAndMonthly(dailySales, monthlyReports),
+    [dailySales, monthlyReports],
   );
   const csvStats: SourceStats = useMemo(() => {
     if (dailySales.length === 0) return null;
@@ -396,6 +404,8 @@ export default function App() {
           element={
             <Dashboard
               monthlySalesData={monthlySalesData}
+              seasonalityMonthlyData={seasonalityMonthlyData}
+              seasonalityMonthlyUnitsData={seasonalityMonthlyUnitsData}
               hasData={hasData}
               dailySales={dailySales}
               monthlyReports={monthlyReports}

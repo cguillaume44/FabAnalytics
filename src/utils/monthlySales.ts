@@ -1,4 +1,5 @@
 import type { CSVRow, MonthlyReportRow, PayoutReportRow } from '../types/csv';
+import { getMonthlyRevenueFromDaily, getMonthlyQuantityFromDaily } from './salesEvolution';
 
 export interface MonthlySalesPoint {
   month: string;
@@ -20,6 +21,74 @@ function nextMonth(ym: string): string {
     y++;
   }
   return `${y}-${String(m).padStart(2, '0')}`;
+}
+
+/**
+ * Builds monthly sales data from daily sales and monthly reports only (no payout).
+ * For each month, sales = sum from daily (aggregated by month) + sum from monthly reports (earnedRevenue by period).
+ */
+export function computeMonthlySalesFromDailyAndMonthly(
+  dailySales: CSVRow[],
+  monthlyReports: MonthlyReportRow[],
+): MonthlySalesPoint[] {
+  const dailyByMonth = getMonthlyRevenueFromDaily(dailySales);
+  const monthlyByPeriod = new Map<string, number>();
+  for (const row of monthlyReports) {
+    if (!row.period || !/^\d{4}-\d{2}$/.test(row.period)) continue;
+    const rev = Number(row.earnedRevenue) || 0;
+    monthlyByPeriod.set(row.period, (monthlyByPeriod.get(row.period) ?? 0) + rev);
+  }
+  const allMonths = new Set<string>([...dailyByMonth.keys(), ...monthlyByPeriod.keys()]);
+  const sorted = [...allMonths].sort();
+  if (sorted.length === 0) return [];
+  const first = sorted[0]!;
+  const last = sorted[sorted.length - 1]!;
+  const result: MonthlySalesPoint[] = [];
+  let current = first;
+  while (current <= last) {
+    const dailyVal = dailyByMonth.get(current) ?? 0;
+    const monthlyVal = monthlyByPeriod.get(current) ?? 0;
+    const sales = dailyVal + monthlyVal;
+    const source: MonthlySalesPoint['source'] =
+      dailyVal > 0 ? 'daily' : monthlyVal > 0 ? 'monthly' : 'none';
+    result.push({ month: current, sales, source });
+    current = nextMonth(current);
+  }
+  return result;
+}
+
+/**
+ * Builds monthly units (quantity) data from daily sales and monthly reports only (no payout).
+ * For each month, units = sum from daily (quantity by month) + sum from monthly reports (netUnitSold by period).
+ */
+export function computeMonthlyUnitsFromDailyAndMonthly(
+  dailySales: CSVRow[],
+  monthlyReports: MonthlyReportRow[],
+): MonthlySalesPoint[] {
+  const dailyByMonth = getMonthlyQuantityFromDaily(dailySales);
+  const monthlyByPeriod = new Map<string, number>();
+  for (const row of monthlyReports) {
+    if (!row.period || !/^\d{4}-\d{2}$/.test(row.period)) continue;
+    const qty = Number(row.netUnitSold) || 0;
+    monthlyByPeriod.set(row.period, (monthlyByPeriod.get(row.period) ?? 0) + qty);
+  }
+  const allMonths = new Set<string>([...dailyByMonth.keys(), ...monthlyByPeriod.keys()]);
+  const sorted = [...allMonths].sort();
+  if (sorted.length === 0) return [];
+  const first = sorted[0]!;
+  const last = sorted[sorted.length - 1]!;
+  const result: MonthlySalesPoint[] = [];
+  let current = first;
+  while (current <= last) {
+    const dailyVal = dailyByMonth.get(current) ?? 0;
+    const monthlyVal = monthlyByPeriod.get(current) ?? 0;
+    const sales = dailyVal + monthlyVal;
+    const source: MonthlySalesPoint['source'] =
+      dailyVal > 0 ? 'daily' : monthlyVal > 0 ? 'monthly' : 'none';
+    result.push({ month: current, sales, source });
+    current = nextMonth(current);
+  }
+  return result;
 }
 
 /**
