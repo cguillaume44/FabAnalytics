@@ -3,6 +3,7 @@ import {
   getCatalogLeaderboard,
   getLicenceShare,
   getSalesByKeyEvent,
+  getSalesLeaderboardByKeyEvent,
   getTimeRepartitionByKeyEvent,
   formatAvailabilityDuration,
 } from '../utils/catalogAnalysis';
@@ -33,6 +34,14 @@ function formatUSD(n: number): string {
   return `$${Math.round(n).toLocaleString()}`;
 }
 
+/** Format YYYY-MM-DD to (MM/YY) for key event display. */
+function formatKeyEventPeriod(startDate: string): string {
+  const m = startDate.match(/^(\d{4})-(\d{2})-\d{2}$/);
+  if (!m) return '';
+  const yy = m[1]!.slice(-2);
+  return `(${m[2]}/${yy})`;
+}
+
 function formatCurrency(n: number, mask: boolean): string {
   return mask ? '**$' : formatUSD(n);
 }
@@ -45,6 +54,7 @@ export default function CatalogAnalysisCard({
 }: CatalogAnalysisCardProps) {
   const [mode, setMode] = useState<CatalogViewMode>('revenue');
   const [weightByAvailability, setWeightByAvailability] = useState(false);
+  const [weightSalesByDuration, setWeightSalesByDuration] = useState(false);
 
   const { assets: leaderboard } = useMemo(
     () => getCatalogLeaderboard(dailySales, monthlyReports),
@@ -65,6 +75,29 @@ export default function CatalogAnalysisCard({
     () => getSalesByKeyEvent(dailySales, monthlyReports, keyEvents),
     [dailySales, monthlyReports, keyEvents],
   );
+
+  const salesLeaderboardByKeyEventRaw = useMemo(
+    () => getSalesLeaderboardByKeyEvent(dailySales, keyEvents),
+    [dailySales, keyEvents],
+  );
+
+  const salesLeaderboardByKeyEvent = useMemo(() => {
+    if (salesLeaderboardByKeyEventRaw.length === 0) return [];
+    if (weightSalesByDuration) {
+      return [...salesLeaderboardByKeyEventRaw].sort((a, b) => {
+        const revA = a.revenue / Math.max(1, a.durationDays);
+        const revB = b.revenue / Math.max(1, b.durationDays);
+        if (revB !== revA) return revB - revA;
+        const qtyA = a.quantity / Math.max(1, a.durationDays);
+        const qtyB = b.quantity / Math.max(1, b.durationDays);
+        return qtyB - qtyA;
+      });
+    }
+    return [...salesLeaderboardByKeyEventRaw].sort((a, b) => {
+      if (b.revenue !== a.revenue) return b.revenue - a.revenue;
+      return b.quantity - a.quantity;
+    });
+  }, [salesLeaderboardByKeyEventRaw, weightSalesByDuration]);
 
   const timeRepartition = useMemo(
     () => getTimeRepartitionByKeyEvent(dailySales, keyEvents),
@@ -430,6 +463,66 @@ export default function CatalogAnalysisCard({
                     </div>
                   )}
                 </div>
+                {salesLeaderboardByKeyEvent.length > 0 && (
+                  <div className="catalog-sales-leaderboard">
+                    <div className="catalog-sales-leaderboard-header">
+                      <div>
+                        <h4 className="catalog-sales-leaderboard-title">Sales leaderboard</h4>
+                        <p className="catalog-sales-leaderboard-desc">
+                          {weightSalesByDuration
+                            ? 'Ranked by revenue and quantity per day (short, high-performing sales rank higher).'
+                            : 'Best key events ranked by quantity and revenue during each sale.'}
+                        </p>
+                      </div>
+                      <label className="catalog-weight-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={weightSalesByDuration}
+                          onChange={(e) => setWeightSalesByDuration(e.target.checked)}
+                          aria-describedby="catalog-sales-weight-help"
+                        />
+                        <span>Weight by duration</span>
+                        <span
+                          id="catalog-sales-weight-help"
+                          className="catalog-weight-tooltip"
+                          title="Rank by revenue and quantity per day. Short sales that generate a lot of volume rank higher."
+                        >
+                          ?
+                        </span>
+                      </label>
+                    </div>
+                    <div className="table-wrapper">
+                      <table className="data-table" aria-label="Sales leaderboard by key event">
+                        <thead>
+                          <tr>
+                            <th>Rank</th>
+                            <th>Key event</th>
+                            {weightSalesByDuration && (
+                              <th className="data-table-num">Days</th>
+                            )}
+                            <th className="data-table-num">Quantity</th>
+                            <th className="data-table-num">Revenue</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {salesLeaderboardByKeyEvent.map((row, index) => (
+                            <tr key={`${row.name}-${row.startDate}-${row.endDate}`}>
+                              <td>{index + 1}</td>
+                              <td>
+                                {row.name} {formatKeyEventPeriod(row.startDate)}
+                              </td>
+                              {weightSalesByDuration && (
+                                <td className="data-table-num">{row.durationDays}</td>
+                              )}
+                              <td className="data-table-num">{row.quantity.toLocaleString()}</td>
+                              <td className="data-table-num">{formatCurrency(row.revenue, privacyMask)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
               </>
             );
           })()}

@@ -2154,6 +2154,43 @@ body {
   flex-shrink: 0;
 }
 
+.catalog-sales-leaderboard {
+  margin-top: var(--spacing-xl);
+  padding-top: var(--spacing-lg);
+  border-top: 1px solid var(--color-border-light);
+}
+
+.catalog-sales-leaderboard-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-md);
+}
+
+.catalog-sales-leaderboard-header .catalog-weight-checkbox {
+  flex-shrink: 0;
+}
+
+.catalog-sales-leaderboard-title {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0 0 var(--spacing-xs);
+}
+
+.catalog-sales-leaderboard-desc {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  margin: 0 0 var(--spacing-md);
+}
+
+.catalog-sales-leaderboard .data-table-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .catalog-sales-pie-block .catalog-pie-legend-table {
   font-size: var(--font-size-xs);
   max-width: 100%;

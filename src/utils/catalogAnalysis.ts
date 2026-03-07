@@ -427,6 +427,85 @@ export function getSalesByKeyEvent(
   return result;
 }
 
+export interface SalesLeaderboardByKeyEventItem {
+  name: string;
+  startDate: string;
+  endDate: string;
+  quantity: number;
+  revenue: number;
+  /** Duration in days (inclusive) for weighting by rate. */
+  durationDays: number;
+}
+
+/**
+ * Returns a leaderboard of key events (sales) ranked by quantity and revenue
+ * from daily sales during each event's date range. Uses daily sales only.
+ * Only includes enabled key events with an end date.
+ */
+export function getSalesLeaderboardByKeyEvent(
+  dailySales: CSVRow[],
+  keyEvents: KeyEvent[],
+): SalesLeaderboardByKeyEventItem[] {
+  const events = keyEvents
+    .filter((e) => e.enabled && e.endDate != null && e.endDate.trim() !== '')
+    .map((e) => ({
+      name: e.name,
+      start: new Date(e.startDate).getTime(),
+      end: new Date(e.endDate!).getTime(),
+      startDate: e.startDate,
+      endDate: e.endDate!,
+    }))
+    .filter((r) => !Number.isNaN(r.start) && !Number.isNaN(r.end));
+
+  if (events.length === 0) return [];
+
+  let assetCol: string | null = null;
+  let qtyCol: string | null = null;
+  let revCol: string | null = null;
+  let periodCol: string | null = null;
+  if (dailySales.length > 0 && dailySales[0]) {
+    assetCol = findColumn(dailySales[0], ASSET_NAME_KEYS);
+    qtyCol = findColumn(dailySales[0], QUANTITY_KEYS);
+    revCol = findColumn(dailySales[0], REVENUE_KEYS);
+    periodCol =
+      findColumn(dailySales[0], PERIOD_KEYS) ??
+      findPeriodColumnFallback(dailySales[0]);
+  }
+
+  if (!periodCol) return [];
+
+  const results: SalesLeaderboardByKeyEventItem[] = events.map((e) => {
+    const durationDays = Math.max(1, Math.floor((e.end - e.start) / (24 * 60 * 60 * 1000)) + 1);
+    return {
+      name: e.name,
+      startDate: e.startDate,
+      endDate: e.endDate,
+      quantity: 0,
+      revenue: 0,
+      durationDays,
+    };
+  });
+
+  for (const row of dailySales) {
+    if (assetCol && !(row[assetCol] ?? '').trim()) continue;
+    const qty = qtyCol ? parseNum(row[qtyCol ?? ''] ?? '') : 0;
+    const rev = revCol ? parseNum(row[revCol ?? ''] ?? '') : 0;
+    const period =
+      periodCol && row[periodCol] ? parsePeriod(row[periodCol] ?? '') : null;
+    if (period == null) continue;
+
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i]!;
+      if (isPeriodDuringKeyEvent(period, [{ start: e.start, end: e.end }])) {
+        results[i]!.quantity += qty;
+        results[i]!.revenue += rev;
+      }
+    }
+  }
+
+  return results.filter((r) => r.quantity > 0 || r.revenue > 0);
+}
+
 export interface TimeRepartitionByKeyEventResult {
   /** Total calendar days from first sale period to last sale period (in data). */
   totalDays: number;
