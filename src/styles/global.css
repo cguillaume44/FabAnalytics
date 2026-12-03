@@ -278,16 +278,6 @@ body {
   color: var(--color-primary);
 }
 
-.app-footer-stripe {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.app-footer-stripe stripe-buy-button {
-  display: inline-block;
-}
-
 /* Card Component - Fab.com style */
 .card {
   background: var(--color-bg-secondary);

@@ -15,6 +15,7 @@ import {
 import {
   getSalesEvolutionSeries,
   getMonthlySalesEvolutionSeries,
+  getYearlySalesEvolutionSeries,
   aggregateSeriesByRange,
   getOverviewForBrush,
   type Granularity,
@@ -118,6 +119,9 @@ function getWeekRangeLabel(weekKey: string): string {
 }
 
 function formatChartDate(ymd: string, granularity?: Granularity): string {
+  if ((granularity === 'year' || /^\d{4}$/.test(ymd)) && !ymd.includes('-')) {
+    return ymd;
+  }
   if (granularity === 'month' && /^\d{4}-\d{2}$/.test(ymd)) {
     const d = new Date(ymd + '-01T12:00:00');
     return d.toLocaleString('en-US', { month: 'short', year: 'numeric' });
@@ -137,11 +141,14 @@ function formatAxisDate(ymd: string, granularity?: Granularity): string {
   return parts.line2 ? `${parts.line1}\n${parts.line2}` : parts.line1;
 }
 
-/** Returns two lines for weekly/daily axis: day or day range on line1, month on line2. Month-only for monthly. */
+/** Returns two lines for weekly/daily axis: day or day range on line1, month on line2. Month-only for monthly. Year-only for yearly. */
 function getAxisLabelParts(
   ymd: string,
   granularity?: Granularity,
 ): { line1: string; line2: string } {
+  if (granularity === 'year' || /^\d{4}$/.test(ymd)) {
+    return { line1: ymd, line2: '' };
+  }
   if (granularity === 'month' && /^\d{4}-\d{2}$/.test(ymd)) {
     const d = new Date(ymd + '-01T12:00:00');
     return {
@@ -211,7 +218,7 @@ function AxisTickTwoLine(props: {
   );
 }
 
-export type SalesEvolutionSource = 'daily' | 'monthly';
+export type SalesEvolutionSource = 'daily' | 'monthly' | 'yearly';
 
 interface SalesEvolutionCardProps {
   dailySales: CSVRow[];
@@ -229,6 +236,9 @@ export default function SalesEvolutionCard({
   const [source, setSource] = useState<SalesEvolutionSource>('daily');
 
   const { series, assetKeys, assetDisplayNames, quantityData } = useMemo(() => {
+    if (source === 'yearly') {
+      return getYearlySalesEvolutionSeries(dailySales, monthlyReports);
+    }
     if (source === 'monthly') {
       return getMonthlySalesEvolutionSeries(dailySales, monthlyReports);
     }
@@ -246,19 +256,19 @@ export default function SalesEvolutionCard({
   const pendingBrushRangeRef = useRef<{ startIndex: number; endIndex: number } | null>(null);
   const brushRafRef = useRef<number | null>(null);
 
-  const isMonthlySource = source === 'monthly';
+  const isDailySource = source === 'daily';
   const visibleSlice = useMemo(() => {
-    if (isMonthlySource) return series;
+    if (!isDailySource) return series;
     if (!deferredBrushRange || series.length === 0) return series;
     const start = Math.max(0, deferredBrushRange.startIndex);
     const end = Math.min(series.length - 1, Math.max(start, deferredBrushRange.endIndex));
     return series.slice(start, end + 1);
-  }, [series, deferredBrushRange, isMonthlySource]);
+  }, [series, deferredBrushRange, isDailySource]);
 
   const { overviewIndexRanges } = useMemo(() => {
-    if (isMonthlySource) return { overviewData: [], overviewIndexRanges: [] };
+    if (!isDailySource) return { overviewData: [], overviewIndexRanges: [] };
     return getOverviewForBrush(series, assetKeys);
-  }, [series, assetKeys, isMonthlySource]);
+  }, [series, assetKeys, isDailySource]);
 
   /** Weekly overview data for the range selector (less smooth than monthly). */
   const { overviewDataWithMa, weeklyIndexRanges } = useMemo(() => {
@@ -321,9 +331,10 @@ export default function SalesEvolutionCard({
     return dividers;
   }, [overviewDataWithMa]);
 
-  /** When brush is active, base granularity on number of overview (monthly) segments. When monthly source, always month. */
+  /** When brush is active, base granularity on number of overview (monthly) segments. When monthly/yearly source, fixed granularity. */
   const preferredGranularity = useMemo((): Granularity | undefined => {
-    if (isMonthlySource) return 'month';
+    if (source === 'yearly') return 'year';
+    if (source === 'monthly') return 'month';
     if (!deferredBrushRange || overviewIndexRanges.length === 0) return undefined;
     const start = deferredBrushRange.startIndex;
     const end = deferredBrushRange.endIndex;
@@ -336,7 +347,7 @@ export default function SalesEvolutionCard({
     if (count <= 4) return 'day';
     if (count <= 8) return 'week';
     return 'month';
-  }, [deferredBrushRange, overviewIndexRanges, isMonthlySource]);
+  }, [deferredBrushRange, overviewIndexRanges, source]);
 
   const brushTickLabelByDate = useMemo(() => {
     const labels = new Map<string, string>();
@@ -384,6 +395,13 @@ export default function SalesEvolutionCard({
       if (numPoints <= 36) return 2; // Every 3 months for ≤36 months (3 years)
       // For larger ranges, calculate to show approximately 12-15 labels
       return Math.max(2, Math.floor(numPoints / 12) - 1);
+    }
+
+    if (granularity === 'year') {
+      // For yearly granularity, adjust interval based on number of years
+      if (numPoints <= 10) return 0; // Every year for ≤10 years
+      if (numPoints <= 20) return 1; // Every 2 years for ≤20 years
+      return Math.max(1, Math.floor(numPoints / 10) - 1);
     }
     
     return 0;
@@ -618,7 +636,7 @@ export default function SalesEvolutionCard({
             {formatChartDate(tooltipDate, granularity)}
           </p>
           <p style={{ margin: '0 0 6px 0', fontSize: 11, color: 'var(--color-text-tertiary)' }}>
-            {granularity === 'day' ? 'Sales for this day' : granularity === 'week' ? 'Sales for this week' : 'Sales for this month'}
+            {granularity === 'day' ? 'Sales for this day' : granularity === 'week' ? 'Sales for this week' : granularity === 'year' ? 'Sales for this year' : 'Sales for this month'}
           </p>
           <ul style={{ margin: 0, paddingLeft: '1em' }}>
             {orderedEntries.map(({ key: assetKey, p }) => {
@@ -703,11 +721,16 @@ export default function SalesEvolutionCard({
       ? 'No daily sales data. Import daily sales to see evolution.'
       : source === 'monthly'
         ? 'No monthly data. Import daily sales or monthly reports to see evolution.'
-        : 'No sales evolution data. Ensure your daily sales have date and asset columns.';
+        : source === 'yearly'
+          ? 'No yearly data. Import daily sales or monthly reports to see evolution.'
+          : 'No sales evolution data. Ensure your daily sales have date and asset columns.';
 
-  const dataSourceLabel = isMonthlySource
-    ? 'Data source: Monthly (monthly reports + daily aggregated by month)'
-    : 'Data source: Daily sales';
+  const dataSourceLabel =
+    source === 'yearly'
+      ? 'Data source: Yearly (monthly reports + daily aggregated by year)'
+      : source === 'monthly'
+        ? 'Data source: Monthly (monthly reports + daily aggregated by month)'
+        : 'Data source: Daily sales';
 
   if (showEmptyState) {
     return (
@@ -733,6 +756,15 @@ export default function SalesEvolutionCard({
                 onClick={() => setSource('monthly')}
               >
                 Monthly
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={source === 'yearly'}
+                className={`sales-evolution-source-tab ${source === 'yearly' ? 'sales-evolution-source-tab--active' : ''}`}
+                onClick={() => setSource('yearly')}
+              >
+                Yearly
               </button>
             </div>
           </div>
@@ -769,12 +801,21 @@ export default function SalesEvolutionCard({
             >
               Monthly
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={source === 'yearly'}
+              className={`sales-evolution-source-tab ${source === 'yearly' ? 'sales-evolution-source-tab--active' : ''}`}
+              onClick={() => setSource('yearly')}
+            >
+              Yearly
+            </button>
           </div>
         </div>
         <span className="sales-evolution-source">{dataSourceLabel}</span>
       </div>
       <div className="sales-evolution-chart-wrap" ref={chartWrapRef}>
-        {!isMonthlySource && (
+        {isDailySource && (
         <div
           className="sales-evolution-range-selector"
           style={chartLeftOffset > 0 ? { marginLeft: chartLeftOffset, width: `calc(100% - ${chartLeftOffset}px)` } : undefined}

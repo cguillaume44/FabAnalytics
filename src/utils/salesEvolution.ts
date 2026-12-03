@@ -122,7 +122,7 @@ export interface SalesEvolutionResult {
   quantityData: Map<string, Map<string, number>>;
 }
 
-export type Granularity = 'day' | 'week' | 'month';
+export type Granularity = 'day' | 'week' | 'month' | 'year';
 
 export interface AggregatedChartData {
   chartData: SalesEvolutionPoint[];
@@ -159,7 +159,33 @@ export function aggregateSeriesByRange(
   preferredGranularity?: Granularity,
 ): AggregatedChartData {
   const n = slice.length;
-  if (n === 0) return { chartData: [], indexRanges: [], granularity: 'day' };
+  if (n === 0) return { chartData: [], indexRanges: [], granularity: preferredGranularity ?? 'day' };
+
+  if (preferredGranularity === 'year') {
+    const byYear = new Map<string, { point: SalesEvolutionPoint; start: number; end: number }>();
+    for (let i = 0; i < slice.length; i++) {
+      const p = slice[i]!;
+      const key = p.date.slice(0, 4);
+      const existing = byYear.get(key);
+      if (existing) {
+        for (const k of assetKeys) {
+          (existing.point as Record<string, number>)[k] =
+            (Number(existing.point[k]) || 0) + (Number(p[k]) || 0);
+        }
+        existing.end = i;
+      } else {
+        const point: SalesEvolutionPoint = { date: key };
+        for (const k of assetKeys) point[k] = Number(p[k]) || 0;
+        byYear.set(key, { point, start: i, end: i });
+      }
+    }
+    const sorted = [...byYear.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    return {
+      chartData: sorted.map(([, v]) => v.point),
+      indexRanges: sorted.map(([, v]) => ({ start: v.start, end: v.end })),
+      granularity: 'year',
+    };
+  }
 
   const useDaily =
     preferredGranularity === 'day' || (!preferredGranularity && n <= MAX_DAILY_BARS);
@@ -534,4 +560,69 @@ export function getMonthlySalesEvolutionSeries(
   });
 
   return { series, assetKeys, assetDisplayNames, quantityData: quantityByMonth };
+}
+
+/**
+ * Builds yearly time-series for the Sales evolution chart from daily sales and monthly reports
+ * aggregated by calendar year (YYYY). Each point has date (YYYY) and one numeric key per asset.
+ */
+export function getYearlySalesEvolutionSeries(
+  dailySales: CSVRow[],
+  monthlyReports: MonthlyReportRow[],
+): SalesEvolutionResult {
+  const monthlyResult = getMonthlySalesEvolutionSeries(dailySales, monthlyReports);
+  const { series: monthlySeries, assetKeys, assetDisplayNames, quantityData: monthlyQuantity } = monthlyResult;
+
+  if (monthlySeries.length === 0) {
+    return {
+      series: [],
+      assetKeys: [],
+      assetDisplayNames: {},
+      quantityData: new Map(),
+    };
+  }
+
+  const startYear = parseInt(monthlySeries[0]!.date.slice(0, 4), 10);
+  const endYear = parseInt(monthlySeries[monthlySeries.length - 1]!.date.slice(0, 4), 10);
+
+  const years: string[] = [];
+  for (let y = startYear; y <= endYear; y++) {
+    years.push(String(y));
+  }
+
+  const byYear = new Map<string, SalesEvolutionPoint>();
+  for (const year of years) {
+    const point: SalesEvolutionPoint = { date: year };
+    for (const key of assetKeys) {
+      point[key] = 0;
+    }
+    byYear.set(year, point);
+  }
+
+  for (const point of monthlySeries) {
+    const year = point.date.slice(0, 4);
+    const yearPoint = byYear.get(year);
+    if (yearPoint) {
+      for (const key of assetKeys) {
+        yearPoint[key] = (Number(yearPoint[key]) || 0) + (Number(point[key]) || 0);
+      }
+    }
+  }
+
+  const quantityByYear = new Map<string, Map<string, number>>();
+  for (const [month, assetMap] of monthlyQuantity) {
+    const year = month.slice(0, 4);
+    let yearMap = quantityByYear.get(year);
+    if (!yearMap) {
+      yearMap = new Map();
+      quantityByYear.set(year, yearMap);
+    }
+    for (const [assetKey, qty] of assetMap) {
+      yearMap.set(assetKey, (yearMap.get(assetKey) ?? 0) + qty);
+    }
+  }
+
+  const series = years.map((year) => byYear.get(year)!);
+
+  return { series, assetKeys, assetDisplayNames, quantityData: quantityByYear };
 }
